@@ -583,9 +583,8 @@ class SkyfallAgent:
             speak_error(f"{title}. {short}")
 
     _ACTION_VERIFY_TOOLS = frozenset({
-        "click", "click_ui_element", "click_screen_text", "type_in_ui_element",
-        "drag", "type_text", "paste_text", "press_key",
-        "browser_click", "browser_find_and_click", "browser_type",
+        "click", "click_ui_element", "click_screen_text", "drag",
+        "browser_click", "browser_find_and_click",
     })
 
     def _active_rule(self) -> Any:
@@ -654,7 +653,7 @@ class SkyfallAgent:
                 elif name == "press_key":
                     self.undo.record(name, str(args.get("chord", "")))
                 if should_verify:
-                    ver = verify_change(before_thumb, before_title, settle_s=0.14, frame_tracker=self.frame_tracker)
+                    ver = verify_change(before_thumb, before_title, settle_s=0.07, frame_tracker=self.frame_tracker)
                     res = {**res, **ver}
                 if name in self._ACTION_VERIFY_TOOLS or name == "smart_click":
                     if res.get("verified") is False:
@@ -1098,9 +1097,8 @@ class SkyfallAgent:
                             await session.send_realtime_input(text=summary)
                             self._emit_caption("Action", "Restored long-task progress after reconnect.", True)
                         else:
-                            ctx_str = self.hooks.session_start(memory=self.memory, kg=self.kg)
-                            if ctx_str:
-                                await session.send_realtime_input(text=ctx_str + ".")
+                            # Keep initial connect clean & instant (do not trigger premature window/read calls).
+                            pass
                         exit_reason = await self._run_session_tasks(session)
                         if self._stop_requested or self._stop_event.is_set():
                             break

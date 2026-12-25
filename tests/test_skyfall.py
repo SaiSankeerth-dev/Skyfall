@@ -747,10 +747,12 @@ class TestSkyfall(unittest.TestCase):
             l1.release()
             l2.release()
 
-        # 5. Adaptive noise gate suppresses quiet hum and passes speech
-        ng = AdaptiveNoiseGate(initial_floor=0.005, multiplier=2.4, hang_chunks=2)
+        # 5. Adaptive noise gate passes all by default (never mutes quiet laptop mics) and gates when enabled
+        ng_default = AdaptiveNoiseGate()
         quiet = (np.ones(800, dtype=np.int16) * 20).tobytes()
         loud = (np.ones(800, dtype=np.int16) * 4000).tobytes()
+        self.assertTrue(ng_default.allow_chunk(quiet))
+        ng = AdaptiveNoiseGate(initial_floor=0.005, multiplier=2.4, hang_chunks=2, enabled=True)
         self.assertFalse(ng.allow_chunk(quiet))
         self.assertTrue(ng.allow_chunk(loud))
         self.assertTrue(ng.allow_chunk(quiet))  # hang-time prevents clipped word endings
