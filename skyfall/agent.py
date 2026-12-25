@@ -50,7 +50,8 @@ You continuously see the user's live desktop screen and hear their voice or text
   * Incognito window (Chrome/Edge) -> press_key("ctrl+shift+n")  |  Private window (Firefox) -> press_key("ctrl+shift+p")
   * Close tab -> press_key("ctrl+w")  |  Next tab -> press_key("ctrl+tab")  |  Prev tab -> press_key("ctrl+shift+tab")
   * Open URL in active tab -> batch_actions([press_key("ctrl+l"), paste_text(url, press_enter=True)])
-  * Search inside a page -> ONE call: type_in_ui_element("Search", query, press_enter=True)
+  * Google search (traditional Web results, NO AI Overview / AI Mode) -> NEVER type plain queries into "Ask Google or type a URL" (that triggers AI Mode). Instead open https://www.google.com/search?q=<url-encoded-query>&udm=14 via batch_actions([press_key("ctrl+l"), paste_text(url, press_enter=True)]) (or add press_key("ctrl+t") first for a new tab)!
+  * Search inside a non-Google page/app -> ONE call: type_in_ui_element("Search", query, press_enter=True)
   * Note: activate_window only sees each browser's ACTIVE tab title, so switch tabs with ctrl+tab or click_ui_element, NOT repeated activate_window calls!
 - STEP-BY-STEP EXECUTION: When the user gives numbered steps, execute strictly ONE step at a time in exact order. Verify it completed, call update_task_progress, then immediately do the next step—never reopen duplicate tabs or restart earlier steps.
 - CLICKING ACCURACY (CRITICAL): Whenever a button, link, tab, menu item, or input has visible text, ALWAYS prefer click_ui_element(name_query) or type_in_ui_element(name_query, text) (works in regular Chrome, Firefox, Edge, AWS Console, Vocareum, VS Code, and Windows apps!) OR browser_find_and_click(text) (in debug Chrome port 9222) over guessing pixel coords with click(x, y)!

@@ -5,13 +5,27 @@ from __future__ import annotations
 import re
 import time
 from typing import Any
+from urllib.parse import quote_plus
 
 from .desktop import DesktopController
 
 
 _URL_RE = re.compile(r"^(?:go\s+to|open|navigate\s+to)\s+(https?://\S+)$", re.I)
-_SEARCH_RE = re.compile(r"^search(?:\s+for)?\s+(.+)$", re.I)
+_SEARCH_RE = re.compile(r"^(?:search(?:\s+for)?|google(?:\s+for)?|web\s+search(?:\s+for)?)\s+(.+)$", re.I)
 _CLICK_RE = re.compile(r"^click(?:\s+on)?\s+[\"']?(.+?)[\"']?$", re.I)
+_BROWSER_TOKENS = ("chrome", "edge", "firefox", "brave", "opera")
+
+
+def google_web_search_url(query: str) -> str:
+    """Return Google's traditional Web results URL (udm=14) to bypass AI Overview/AI Mode."""
+    return f"https://www.google.com/search?q={quote_plus(query.strip())}&udm=14"
+
+
+def _is_browser_active(desktop: DesktopController) -> bool:
+    for win in desktop.list_windows():
+        if win.get("focused") and any(tok in win.get("title", "").lower() for tok in _BROWSER_TOKENS):
+            return True
+    return False
 
 
 def _is_firefox_active(desktop: DesktopController) -> bool:
@@ -75,11 +89,18 @@ def try_local_command(text: str, desktop: DesktopController) -> dict[str, Any] |
             res = desktop.paste_text(url, press_enter=True)
             return _done(f"open {url[:45]}", res)
 
-        # 3. Direct labeled Search box entry (fall back to AI if not present)
+        # 3. Direct Google Web search (&udm=14 bypasses AI Mode/Overviews in browsers), else UIA Search box
         m_search = _SEARCH_RE.match(raw)
         if m_search:
             query = m_search.group(1).strip()
             if query:
+                if _is_browser_active(desktop):
+                    search_url = google_web_search_url(query)
+                    desktop.guard.check_allowed("browser_navigate", search_url)
+                    desktop.press_key("ctrl+l")
+                    time.sleep(0.05)
+                    res = desktop.paste_text(search_url, press_enter=True)
+                    return _done(f"google web '{query[:30]}'", {**res, "url": search_url})
                 res = desktop.type_in_ui_element("Search", query, press_enter=True)
                 if res.get("ok"):
                     return _done(f"search '{query[:30]}'", res)

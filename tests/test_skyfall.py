@@ -217,6 +217,14 @@ class TestSkyfall(unittest.TestCase):
         mock_desktop.press_key.return_value = {"ok": True, "chord": "ctrl+t"}
         res2 = try_local_command("new tab", mock_desktop)
         self.assertEqual(res2["action"], "ctrl+t")
+        # Browser search uses Google Web (&udm=14) to bypass AI Overview / AI Mode
+        from skyfall.local_router import google_web_search_url
+        mock_desktop.list_windows.return_value = [{"focused": True, "title": "New Tab - Google Chrome"}]
+        mock_desktop.paste_text.return_value = {"ok": True}
+        res_s = try_local_command("search Elon Musk", mock_desktop)
+        self.assertIsNotNone(res_s)
+        self.assertEqual(res_s["url"], google_web_search_url("Elon Musk"))
+        self.assertIn("&udm=14", res_s["url"])
         self.assertIsNone(try_local_command("explain how IAM roles differ from policies", mock_desktop))
 
         # Blocked URL scheme stays blocked on fast path.
