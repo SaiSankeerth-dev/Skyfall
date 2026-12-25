@@ -124,9 +124,12 @@
     align-items: center;
     justify-content: flex-start;
     gap: 5px;
-    min-height: 32px;
+    height: 34px;
+    min-height: 34px;
+    flex: 0 0 34px;
     width: max-content;
     cursor: grab;
+    overflow: hidden;
   }
   #panel-view.drawer-open .topbar {
     width: 100%;
@@ -181,6 +184,15 @@
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
+  }
+  #panel-view:not(.drawer-open) .titles {
+    width: 138px;
+    min-width: 138px;
+    max-width: 138px;
+  }
+  #start-btn {
+    min-width: 50px;
+    justify-content: center;
   }
 
   .timer {
@@ -253,18 +265,32 @@
   #confirm-bar.show { display: flex; }
   .confirm-txt { color: #78350f; flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
-  /* Toast */
+  /* Toast — floating overlay in drawer mode, suppressed in compact pill so topbar NEVER jumps */
   #toast {
     display: none;
+    position: fixed;
+    left: 50%;
+    bottom: 10px;
+    transform: translateX(-50%);
+    z-index: 40;
+    pointer-events: none;
     font-size: 11px;
+    font-weight: 500;
     color: var(--accent);
-    background: var(--accent-soft);
-    border-radius: 9px;
-    padding: 4px 10px;
+    background: rgba(234, 241, 255, 0.96);
+    border: 1px solid rgba(15, 98, 254, 0.18);
+    box-shadow: 0 6px 18px rgba(15, 23, 42, 0.10);
+    border-radius: 999px;
+    padding: 4px 12px;
     align-items: center;
-    justify-content: space-between;
+    justify-content: center;
+    white-space: nowrap;
+    max-width: calc(100% - 28px);
+    overflow: hidden;
+    text-overflow: ellipsis;
   }
-  #toast.show { display: flex; }
+  #panel-view.drawer-open #toast.show { display: flex; }
+  #panel-view:not(.drawer-open) #toast { display: none !important; }
 
   /* Always-ready Spotlight Composer */
   .composer {
@@ -956,7 +982,23 @@
     if (!orbMoved && api()) await api().set_mode('panel');
   });
 
-  document.getElementById('start-btn').onclick = () => api().toggle_session(document.getElementById('model-pick').value);
+  document.getElementById('start-btn').onclick = async () => {
+    const sb = document.getElementById('start-btn');
+    const sub = document.getElementById('task-sub');
+    const wasRunning = sb.textContent === 'Stop';
+    // Instant optimistic state so the button responds immediately with zero stall.
+    sb.textContent = wasRunning ? 'Start' : 'Stop';
+    sb.className = wasRunning ? 'btn primary' : 'btn stop';
+    sub.textContent = wasRunning ? 'Stopping...' : 'Connecting...';
+    try {
+      const res = await api().toggle_session(document.getElementById('model-pick').value);
+      if (res && res.ok === false) {
+        sb.textContent = 'Start';
+        sb.className = 'btn primary';
+        sub.textContent = res.error || 'Key missing';
+      }
+    } catch (_) {}
+  };
   document.getElementById('pause-btn').onclick = () => api().toggle_pause();
   document.getElementById('mic-btn').onclick = () => api().toggle_mute();
   document.getElementById('web-btn').onclick = () => api().open_cdp_browser();

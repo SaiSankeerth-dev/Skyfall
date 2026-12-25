@@ -535,7 +535,8 @@ class SkyfallWebApp:
             cid = f"c{self._confirm_seq}"
             self._confirm_queue.append((cid, action, reason, ev, holder))
             self._refresh_active_confirm_locked()
-        if self._window and self._mode == "orb":
+        if self._window and (self._mode == "orb" or not self._drawer_open):
+            self._drawer_open = True
             self.set_mode("panel")
         play_cue("blocked")
         ev.wait(timeout=timeout_s)
@@ -638,16 +639,15 @@ class SkyfallWebApp:
 
     def _subtitle(self) -> str:
         if self._status == "Standby" or (self._status in ("Idle", "Stopped") and self.wake.enabled):
-            lock = " · Voice Locked" if self.wake.voice_locked else ""
-            return f"Say 'Wake up Skyfall'{lock}"
+            return "Say 'Wake up Skyfall'"
         if self._status == "Live":
-            return "Live · Owner Voice Only" if self.wake.voice_locked else "Live on desktop"
+            return "Live · Voice Lock" if self.wake.voice_locked else "Live on desktop"
         if self._status == "Acting":
             return "Acting on desktop..."
         if self._status.startswith("Connecting"):
-            return "Connecting to Gemini Live..."
+            return "Connecting..."
         if self._status == "Paused":
-            return "Paused · Safety Gate Active"
+            return "Paused · Safety Gate"
         return "Ready on desktop"
 
     # ---- JS API methods exposed via window.pywebview.api ----
@@ -787,18 +787,23 @@ class SkyfallWebApp:
         if self._worker_thread and self._worker_thread.is_alive():
             self.agent.stop()
             self._session_started_at = None
+            self._status = "Standby" if self.wake.enabled else "Idle"
             self._show_toast("Stopping", "Closing live session...")
             return {"ok": True, "running": False}
         key = (os.getenv("GEMINI_API_KEY") or os.getenv("GOOGLE_API_KEY") or "").strip()
         if not key:
-            self._show_toast("API Key Missing", "Add GEMINI_API_KEY under ••• → Backends.")
-            return {"ok": False, "error": "GEMINI_API_KEY missing."}
+            self._show_toast("API Key Missing", "Add GEMINI_API_KEY under ••• → Guide.")
+            return {"ok": False, "error": "Add API key in Guide"}
         self.guard.resume()
-        self.wake.pause_for_session(True)
         self._session_started_at = time.monotonic()
         self._status = f"Connecting ({model})..."
 
         def _runner() -> None:
+            # Release wake-word mic off the UI click thread so Start responds instantly.
+            try:
+                self.wake.pause_for_session(True)
+            except Exception:
+                pass
             asyncio.run(self.agent.run(api_key=key, model=model))
 
         self._worker_thread = threading.Thread(target=_runner, daemon=True)

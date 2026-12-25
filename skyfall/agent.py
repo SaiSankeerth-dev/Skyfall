@@ -406,6 +406,9 @@ class SkyfallAgent:
         self._same_err_count: int = 0
         self.last_action_ms: float = 0.0
         self.fast_commands_run: int = 0
+        self._cached_tools = _build_tools()
+        self._cached_client: Any = None
+        self._cached_client_key: str = ""
         self.voice_profile: np.ndarray | None = load_voice_profile()
         self._voice_ring: list[np.ndarray] = []
         self._voice_allowed: bool = True
@@ -1032,13 +1035,13 @@ class SkyfallAgent:
         self._watchdog_started_at = time.monotonic()
 
         self._audio_engine = AudioEngine(self._on_mic_chunk)
-        self._audio_engine.start()
-        if not self._audio_engine.mic_available:
-            self.callbacks.on_log("No microphone detected — text + live screen mode active.")
-            self.callbacks.on_notice("Microphone Unavailable", "Running in text + screen mode.")
-            speak_error("No microphone detected. Running in text and screen mode.")
+        # Start audio streams concurrently with TLS/WebSocket handshake to cut Start lag.
+        audio_init_task = asyncio.create_task(asyncio.to_thread(self._audio_engine.start))
 
-        client = genai.Client(api_key=api_key, http_options={"api_version": "v1alpha"})
+        if self._cached_client is None or self._cached_client_key != api_key:
+            self._cached_client = genai.Client(api_key=api_key, http_options={"api_version": "v1alpha"})
+            self._cached_client_key = api_key
+        client = self._cached_client
 
         try:
             backoff_s = 1.0
@@ -1047,7 +1050,7 @@ class SkyfallAgent:
                 cfg_kwargs: dict[str, Any] = {
                     "response_modalities": [types.Modality.AUDIO],
                     "system_instruction": types.Content(parts=[types.Part(text=SYSTEM_PROMPT)]),
-                    "tools": _build_tools(),
+                    "tools": self._cached_tools,
                     "input_audio_transcription": types.AudioTranscriptionConfig(),
                     "output_audio_transcription": types.AudioTranscriptionConfig(),
                     "context_window_compression": types.ContextWindowCompressionConfig(
@@ -1074,6 +1077,12 @@ class SkyfallAgent:
                 try:
                     connected_at = time.monotonic()
                     async with client.aio.live.connect(model=model, config=config) as session:
+                        if not audio_init_task.done():
+                            await audio_init_task
+                        if first_connect and not self._audio_engine.mic_available:
+                            self.callbacks.on_log("No microphone detected — text + live screen mode active.")
+                            self.callbacks.on_notice("Microphone Unavailable", "Running in text + screen mode.")
+                            speak_error("No microphone detected. Running in text and screen mode.")
                         self.callbacks.on_status("Live")
                         if first_connect:
                             play_cue("start")
@@ -1114,6 +1123,8 @@ class SkyfallAgent:
                     await asyncio.sleep(backoff_s)
                     backoff_s = min(8.0, backoff_s * 2.0)
         finally:
+            if not audio_init_task.done():
+                audio_init_task.cancel()
             self.hooks.session_end(
                 goal=self._task_goal,
                 completed_steps=self._completed_steps,
