@@ -6,10 +6,10 @@ Free, local-first Windows 10/11 desktop AI assistant powered by **Gemini Live** 
 
 ## Demo Video
 
-[![Skyfall Demo Poster](brag-output/brag.jpg)](brag-output/brag.mp4)
+[![Skyfall Demo](brag-output/demo.gif)](https://github.com/SaiSankeerth-dev/Skyfall/raw/main/brag-output/brag.mp4)
 
-- Watch the 20-second demo: [brag-output/brag.mp4](brag-output/brag.mp4) *(1080p, 30 fps — built with [latent-spaces/brag](https://github.com/latent-spaces/brag))*
-- Storyboard & share copy: [brag-output/brag-plan.md](brag-output/brag-plan.md) · [brag-output/share-copy.txt](brag-output/share-copy.txt)
+- **Full 1080p MP4 with audio:** [Download / Play brag.mp4](https://github.com/SaiSankeerth-dev/Skyfall/raw/main/brag-output/brag.mp4) *(GitHub README strips inline `<video>` tags for repo `.mp4` files, so the GIF auto-plays above)*
+- Storyboard & share copy: [brag-output/brag-plan.md](brag-output/brag-plan.md) · [brag-output/share-copy.txt](brag-output/share-copy.txt) · [brag-output/brag.jpg](brag-output/brag.jpg)
 
 ## One-Command Install (Windows)
 
