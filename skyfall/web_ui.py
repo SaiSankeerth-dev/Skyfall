@@ -654,15 +654,29 @@ class SkyfallWebApp:
     def get_state(self) -> dict[str, Any]:
         running = bool(self._worker_thread and self._worker_thread.is_alive())
         elapsed = int(time.monotonic() - self._session_started_at) if self._session_started_at is not None else 0
+        now_m = time.monotonic()
         win_title = ""
         try:
-            for w in self.desktop.list_windows():
-                if w.get("focused") and w["title"].lower() != "skyfall":
-                    win_title = w["title"]
-                    break
+            fg_t = self.guard._foreground_title()
+            if fg_t and fg_t.lower() not in ("skyfall", "skyfall orb"):
+                win_title = fg_t
         except Exception:
             pass
-        toast = self._toast if (self._toast and time.monotonic() < self._toast_until) else None
+        # Cache suggestions (1.5s) and autostart disk check (3.0s) so polling stays sub-millisecond.
+        last_tool = getattr(self.agent, "_last_tool_name", "")
+        s_cache = getattr(self, "_sug_cache", None)
+        if s_cache is None or (now_m - s_cache[0]) > 1.5 or s_cache[1] != (win_title, last_tool):
+            s_val = predict_suggestions(win_title, self.agent.kg, last_tool, 4)
+            self._sug_cache = (now_m, (win_title, last_tool), s_val)
+        else:
+            s_val = s_cache[2]
+        a_cache = getattr(self, "_auto_cache", None)
+        if a_cache is None or (now_m - a_cache[0]) > 3.0:
+            a_val = is_autostart_enabled()
+            self._auto_cache = (now_m, a_val)
+        else:
+            a_val = a_cache[1]
+        toast = self._toast if (self._toast and now_m < self._toast_until) else None
         mic_level = float(getattr(getattr(self.agent, "_audio_engine", None), "mic_level", 0.0)) if running else 0.0
         with self._lock:
             feed_copy = list(self._feed[-35:])
@@ -680,7 +694,7 @@ class SkyfallWebApp:
             "pending_confirm": self._pending_confirm,
             "toast": toast,
             "metrics": self.agent.get_metrics(),
-            "suggestions": predict_suggestions(win_title, self.agent.kg, getattr(self.agent, "_last_tool_name", ""), 4),
+            "suggestions": s_val,
             "checklist": list(getattr(self.agent, "_checklist", [])),
             "checklist_idx": int(getattr(self.agent, "_checklist_idx", 0)),
             "feed": feed_copy,
@@ -689,7 +703,7 @@ class SkyfallWebApp:
             "profile": self.guard.active_profile,
             "profile_label": self.guard.profile_label(),
             "readonly": self.guard.readonly,
-            "autostart": is_autostart_enabled(),
+            "autostart": a_val,
             "monitor": get_active_monitor_index(),
             "dry_run": bool(self.guard.dry_run),
             "undo_count": int(self.agent.undo.count()),
