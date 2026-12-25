@@ -1,0 +1,20 @@
+{
+  "enabled": false,
+  "schedules": [
+    {
+      "id": "example_downloads_watch",
+      "enabled": false,
+      "type": "watch_folder",
+      "folder": "~/Downloads",
+      "suffix": ".zip",
+      "macro": "inspect_download"
+    },
+    {
+      "id": "example_interval",
+      "enabled": false,
+      "type": "interval",
+      "interval_s": 1800,
+      "macro": "daily_check"
+    }
+  ]
+}

@@ -1,0 +1,1161 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Skyfall</title>
+<style>
+  :root {
+    --bg: #f6f8fc;
+    --surface: #ffffff;
+    --surface-soft: #eef2f7;
+    --surface-hover: #e4eaf3;
+    --border: rgba(15, 23, 42, 0.09);
+    --border-strong: rgba(15, 23, 42, 0.14);
+    --ink: #141926;
+    --muted: #5a6476;
+    --faint: #8c96a8;
+    --accent: #0f62fe;
+    --accent-hover: #0353e9;
+    --accent-soft: #eaf1ff;
+    --good: #15803d;
+    --good-soft: #e6f6ec;
+    --warn: #b45309;
+    --warn-soft: #fef3c7;
+    --err: #b91c1c;
+    --err-soft: #fee2e2;
+    --radius-pill: 18px;
+    --radius-card: 14px;
+    --radius-btn: 10px;
+    --shadow-soft: 0 1px 2px rgba(15, 23, 42, 0.05);
+  }
+
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body {
+    width: 100%;
+    height: 100%;
+    overflow: hidden;
+    background: transparent;
+    color: var(--ink);
+    font-family: "Segoe UI Variable Text", "Segoe UI", system-ui, -apple-system, sans-serif;
+    user-select: none;
+    -webkit-font-smoothing: antialiased;
+  }
+
+  /* Compact Orb mode */
+  #orb-view {
+    width: 100%;
+    height: 100%;
+    display: none;
+    align-items: center;
+    justify-content: center;
+    background: transparent;
+    cursor: pointer;
+  }
+  #orb-view.active { display: flex; }
+
+  .orb-wrap {
+    position: relative;
+    width: 38px;
+    height: 38px;
+    border-radius: 50%;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    background: radial-gradient(circle at 32% 28%, #ffffff 0%, #e7eef9 68%, #d7e2f4 100%);
+    border: 1.5px solid rgba(15, 98, 254, 0.34);
+    transition: transform 0.18s cubic-bezier(0.22, 1, 0.36, 1), box-shadow 0.18s ease, border-color 0.2s ease;
+  }
+  .orb-wrap:hover { transform: scale(1.06); }
+  .orb-wrap.live { border-color: rgba(21, 128, 61, 0.45); background: radial-gradient(circle at 32% 28%, #ffffff 0%, #e6f6ec 70%, #d1eedc 100%); }
+  .orb-wrap.acting { border-color: rgba(124, 58, 237, 0.48); }
+  .orb-wrap.paused { border-color: rgba(180, 83, 9, 0.45); background: radial-gradient(circle at 32% 28%, #ffffff 0%, #fef3c7 75%, #fde68a 100%); }
+  .orb-wrap.connecting { border-color: rgba(217, 119, 6, 0.5); }
+
+  .orb-ring {
+    position: absolute;
+    inset: -2px;
+    border-radius: 50%;
+    border: 2px solid transparent;
+    border-top-color: var(--accent);
+    border-right-color: rgba(15, 98, 254, 0.35);
+    opacity: 0;
+    transition: opacity 0.2s ease;
+  }
+  .orb-wrap.live .orb-ring { opacity: 1; border-top-color: var(--good); border-right-color: rgba(21, 128, 61, 0.3); animation: spin 3.2s linear infinite; }
+  .orb-wrap.acting .orb-ring { opacity: 1; border-top-color: #7c3aed; border-right-color: var(--accent); animation: spin 1.05s linear infinite; }
+  .orb-wrap.connecting .orb-ring { opacity: 1; border-top-color: var(--warn); animation: spin 1.3s linear infinite; }
+  .orb-wrap.standby .orb-ring { opacity: 0.55; border-top-color: #0ea5e9; animation: spin 5s linear infinite; }
+
+  @keyframes spin { to { transform: rotate(360deg); } }
+
+  .orb-star {
+    width: 18px;
+    height: 18px;
+    transition: transform 0.1s ease;
+  }
+
+  /* Main Panel mode */
+  #panel-view {
+    display: none;
+    flex-direction: column;
+    justify-content: center;
+    height: 100%;
+    padding: 3px 6px;
+    gap: 5px;
+    background: rgba(255, 255, 255, 0.96);
+    border: 1px solid rgba(15, 23, 42, 0.16);
+    border-radius: 14px;
+    width: max-content;
+  }
+  #panel-view.drawer-open {
+    justify-content: flex-start;
+    width: 100%;
+    height: 100%;
+    padding: 10px 12px;
+    gap: 8px;
+    background: #ffffff;
+    overflow: hidden;
+  }
+  #panel-view.active { display: flex; }
+
+  .topbar {
+    display: flex;
+    align-items: center;
+    justify-content: flex-start;
+    gap: 5px;
+    min-height: 32px;
+    width: max-content;
+    cursor: grab;
+  }
+  #panel-view.drawer-open .topbar {
+    width: 100%;
+    justify-content: flex-start;
+  }
+  #panel-view.drawer-open .drag-handle {
+    flex: 1 1 auto;
+    min-width: 0;
+  }
+  .topbar:active { cursor: grabbing; }
+  .drag-handle {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    flex: 0 0 auto;
+    cursor: grab;
+    margin-right: 2px;
+  }
+  .drag-handle:active { cursor: grabbing; }
+
+  .mini-orb {
+    position: relative;
+    width: 24px;
+    height: 24px;
+    flex-shrink: 0;
+    border-radius: 50%;
+    background: radial-gradient(circle at 30% 25%, #fff 0%, #e7eef9 75%, #d6e2f5 100%);
+    border: 1.5px solid rgba(15, 98, 254, 0.28);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    transition: transform 0.1s ease, box-shadow 0.15s ease;
+  }
+  .mini-orb.live { border-color: rgba(21, 128, 61, 0.5); background: radial-gradient(circle at 30% 25%, #fff 0%, #e6f6ec 80%); }
+  .mini-orb.acting { border-color: rgba(124, 58, 237, 0.55); }
+  .mini-orb.paused { border-color: rgba(180, 83, 9, 0.5); background: radial-gradient(circle at 30% 25%, #fff 0%, #fef3c7 80%); }
+  .mini-orb svg { width: 12px; height: 12px; }
+
+  .titles { min-width: 0; }
+  .title-text {
+    font-size: 13.5px;
+    font-weight: 600;
+    color: var(--ink);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    letter-spacing: -0.01em;
+  }
+  .sub-text {
+    font-size: 11px;
+    color: var(--muted);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .timer {
+    font-size: 11.5px;
+    font-variant-numeric: tabular-nums;
+    color: var(--muted);
+    background: var(--surface-soft);
+    padding: 4px 8px;
+    border-radius: 999px;
+    font-weight: 500;
+  }
+
+  select.model-pick {
+    appearance: none;
+    background: var(--surface);
+    border: 1px solid var(--border-strong);
+    color: var(--ink);
+    font-size: 10.5px;
+    font-weight: 500;
+    padding: 4px 18px 4px 7px;
+    border-radius: 8px;
+    cursor: pointer;
+    outline: none;
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='10' viewBox='0 0 24 24' fill='none' stroke='%235a6476' stroke-width='2.5'%3E%3Cpath d='M6 9l6 6 6-6'/%3E%3C/svg%3E");
+    background-repeat: no-repeat;
+    background-position: right 5px center;
+  }
+  select.model-pick:hover { border-color: rgba(15, 98, 254, 0.35); }
+
+  button.btn {
+    border: 1px solid transparent;
+    border-radius: 8px;
+    padding: 4px 8px;
+    font-size: 11px;
+    font-weight: 600;
+    cursor: pointer;
+    background: var(--surface-soft);
+    color: var(--ink);
+    transition: background 0.14s ease, transform 0.1s ease, border-color 0.14s ease, color 0.14s ease;
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    white-space: nowrap;
+  }
+  button.btn:hover { background: var(--surface-hover); }
+  button.btn:active { transform: scale(0.96); }
+  button.btn.primary { background: var(--accent); color: #fff; box-shadow: 0 2px 8px rgba(15, 98, 254, 0.22); }
+  button.btn.primary:hover { background: var(--accent-hover); }
+  button.btn.stop { background: var(--err); color: #fff; }
+  button.btn.stop:hover { background: #991b1b; }
+  button.btn.warn { background: var(--warn-soft); color: var(--warn); border-color: rgba(180, 83, 9, 0.22); }
+  button.btn.good { background: var(--good-soft); color: var(--good); border-color: rgba(21, 128, 61, 0.22); }
+  button.btn.accent-soft { background: var(--accent-soft); color: var(--accent); border-color: rgba(15, 98, 254, 0.18); }
+  button.btn.ghost { background: transparent; color: var(--muted); padding: 4px 7px; font-size: 14px; }
+  button.btn.ghost:hover { background: var(--err-soft); color: var(--err); }
+  button.btn.sm { padding: 4px 9px; font-size: 11px; font-weight: 500; border-radius: 8px; }
+
+  /* HITL Safety Confirmation bar */
+  #confirm-bar {
+    display: none;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    background: var(--warn-soft);
+    border: 1px solid rgba(180, 83, 9, 0.25);
+    border-radius: 12px;
+    padding: 8px 12px;
+    font-size: 12px;
+  }
+  #confirm-bar.show { display: flex; }
+  .confirm-txt { color: #78350f; flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+  /* Toast */
+  #toast {
+    display: none;
+    font-size: 11px;
+    color: var(--accent);
+    background: var(--accent-soft);
+    border-radius: 9px;
+    padding: 4px 10px;
+    align-items: center;
+    justify-content: space-between;
+  }
+  #toast.show { display: flex; }
+
+  /* Always-ready Spotlight Composer */
+  .composer {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    background: var(--surface);
+    border: 1px solid var(--border-strong);
+    border-radius: 12px;
+    padding: 4px 5px 4px 12px;
+    box-shadow: var(--shadow-soft);
+    transition: border-color 0.15s ease, box-shadow 0.15s ease;
+  }
+  .composer:focus-within {
+    border-color: rgba(15, 98, 254, 0.55);
+    box-shadow: 0 0 0 3px rgba(15, 98, 254, 0.1);
+  }
+  .composer input {
+    border: none;
+    outline: none;
+    background: transparent;
+    color: var(--ink);
+    font-size: 12.5px;
+    flex: 1;
+    min-width: 0;
+    user-select: text;
+  }
+  .composer input::placeholder { color: var(--faint); }
+
+  /* Expandable Drawer */
+  #drawer {
+    display: none;
+    flex-direction: column;
+    gap: 8px;
+    flex: 1;
+    width: 100%;
+    min-width: 0;
+    min-height: 0;
+    overflow-x: hidden;
+  }
+  #drawer.open { display: flex; }
+
+  .metrics-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    flex-wrap: wrap;
+    background: var(--surface-soft);
+    border-radius: 10px;
+    padding: 5px 10px;
+    font-size: 11px;
+    color: var(--muted);
+    font-variant-numeric: tabular-nums;
+  }
+  .metrics-pills { display: flex; gap: 10px; flex-wrap: wrap; }
+  .badge-backend { font-weight: 600; color: var(--good); }
+
+  .tabs {
+    display: flex;
+    gap: 4px;
+    background: var(--surface-soft);
+    padding: 3px;
+    border-radius: 10px;
+  }
+  .tab-btn {
+    flex: 1;
+    border: none;
+    background: transparent;
+    color: var(--muted);
+    font-size: 11px;
+    font-weight: 600;
+    padding: 5px 6px;
+    border-radius: 8px;
+    cursor: pointer;
+    transition: background 0.14s ease, color 0.14s ease;
+  }
+  .tab-btn.active { background: var(--surface); color: var(--ink); box-shadow: 0 1px 2px rgba(15, 23, 42, 0.08); }
+
+  .tab-pane {
+    display: none;
+    flex-direction: column;
+    gap: 7px;
+    flex: 1;
+    width: 100%;
+    min-width: 0;
+    min-height: 0;
+    overflow-y: auto;
+    overflow-x: hidden;
+  }
+  .tab-pane.active { display: flex; }
+
+  .card {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-card);
+    padding: 9px 11px;
+    box-shadow: var(--shadow-soft);
+    width: 100%;
+    min-width: 0;
+  }
+  .chip-row { display: flex; align-items: center; gap: 5px; flex-wrap: wrap; }
+  .chip-label { font-size: 10.5px; color: var(--faint); font-weight: 600; margin-right: 2px; text-transform: uppercase; letter-spacing: 0.04em; }
+
+  .checklist { display: flex; flex-direction: column; gap: 4px; font-size: 11.5px; }
+  .chk-item { display: flex; align-items: center; gap: 6px; color: var(--ink); }
+  .chk-item.done { color: var(--muted); text-decoration: line-through; }
+  .chk-dot { font-weight: 700; width: 14px; text-align: center; }
+
+  .feed {
+    flex: 1;
+    min-height: 110px;
+    max-height: 185px;
+    overflow-y: auto;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    user-select: text;
+    font-size: 11.5px;
+    line-height: 1.4;
+  }
+  .feed-line { display: flex; gap: 6px; align-items: baseline; }
+  .feed-tag { font-size: 10px; font-weight: 700; padding: 1px 6px; border-radius: 999px; flex-shrink: 0; }
+  .tag-You { background: var(--accent-soft); color: var(--accent); }
+  .tag-Skyfall { background: var(--surface-soft); color: var(--ink); }
+  .tag-Fast { background: var(--good-soft); color: var(--good); }
+  .tag-Action { background: var(--surface-soft); color: var(--muted); }
+  .tag-ERROR { background: var(--err-soft); color: var(--err); }
+  .tag-LOCK, .tag-REVOKED { background: var(--warn-soft); color: var(--warn); }
+
+  .row-inline { display: flex; gap: 6px; align-items: center; }
+  .field {
+    flex: 1;
+    min-width: 0;
+    border: 1px solid var(--border-strong);
+    border-radius: 8px;
+    padding: 5px 9px;
+    font-size: 11.5px;
+    color: var(--ink);
+    background: var(--surface);
+    outline: none;
+    user-select: text;
+  }
+  textarea.field {
+    width: 100%;
+    min-height: 150px;
+    font-family: "Cascadia Code", Consolas, monospace;
+    font-size: 11px;
+    resize: none;
+  }
+
+  .list-item {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 7px 9px;
+    border-bottom: 1px solid var(--border);
+    font-size: 11.5px;
+  }
+  .list-item:last-child { border-bottom: none; }
+  .list-meta { min-width: 0; flex: 1; }
+  .list-title { font-weight: 600; color: var(--ink); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .list-sub { font-size: 10.5px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .empty { font-size: 11.5px; color: var(--faint); padding: 12px 4px; text-align: center; }
+  .backend-card { display: flex; flex-direction: column; gap: 3px; }
+  .backend-hdr { display: flex; align-items: center; justify-content: space-between; font-size: 12px; font-weight: 600; }
+  .pill-dot { font-size: 10px; font-weight: 600; padding: 2px 7px; border-radius: 999px; }
+  .pill-on { background: var(--good-soft); color: var(--good); }
+  .pill-off { background: var(--surface-soft); color: var(--muted); }
+</style>
+</head>
+<body>
+  <!-- Compact Floating Orb -->
+  <div id="orb-view">
+    <div id="orb-wrap" class="orb-wrap pywebview-drag-region" title="Click to open Skyfall">
+      <div class="orb-ring"></div>
+      <svg id="orb-star" class="orb-star" viewBox="0 0 24 24" fill="none">
+        <path d="M12 2L14.6 9.4L22 12L14.6 14.6L12 22L9.4 14.6L2 12L9.4 9.4L12 2Z" fill="#0f62fe"/>
+      </svg>
+    </div>
+  </div>
+
+  <!-- Modern Daylight-Frost Command Panel -->
+  <div id="panel-view" class="active">
+    <div class="topbar">
+      <div class="drag-handle">
+        <div id="mini-orb" class="mini-orb">
+          <svg viewBox="0 0 24 24" fill="none">
+            <path id="mini-star" d="M12 2L14.6 9.4L22 12L14.6 14.6L12 22L9.4 14.6L2 12L9.4 9.4L12 2Z" fill="#0f62fe"/>
+          </svg>
+        </div>
+        <div class="titles">
+          <div id="task-title" class="title-text">Skyfall</div>
+          <div id="task-sub" class="sub-text">Ready on desktop</div>
+        </div>
+      </div>
+
+      <span id="timer" class="timer">00:00</span>
+      <select id="model-pick" class="model-pick" title="Gemini Live Model">
+        <option value="gemini-3.8-live">gemini-3.8-live</option>
+        <option value="gemini-4-live">gemini-4-live</option>
+        <option value="gemini-3.8-live-extended-thinking">extended-thinking</option>
+      </select>
+
+      <button id="start-btn" class="btn primary">Start</button>
+      <button id="pause-btn" class="btn" title="Pause / Resume (Ctrl+Shift+Space)">Pause</button>
+      <button id="mic-btn" class="btn" title="Mute / Unmute Mic">Mic</button>
+      <button id="web-btn" class="btn" title="Open Debug Chrome (CDP 9222)">Web</button>
+      <button id="more-btn" class="btn" title="Guide, Activity, Memory, Graph, Flows, Safety, Backends">•••</button>
+      <button id="orb-btn" class="btn" title="Collapse to Orb">—</button>
+      <button id="quit-btn" class="btn ghost" title="Quit Skyfall">×</button>
+    </div>
+
+    <div id="confirm-bar">
+      <span id="confirm-txt" class="confirm-txt">Action blocked</span>
+      <div class="row-inline">
+        <button id="confirm-deny" class="btn sm">Block</button>
+        <button id="confirm-allow" class="btn sm primary">Allow Once</button>
+      </div>
+    </div>
+
+    <div id="toast">
+      <span id="toast-txt"></span>
+    </div>
+
+    <div id="drawer">
+      <div class="metrics-row">
+        <div class="metrics-pills">
+          <span id="m-backend" class="badge-backend">DXGI</span>
+          <span id="m-cap">Cap -</span>
+          <span id="m-skip">Skip 0</span>
+          <span id="m-act">Act -</span>
+          <span id="m-fast">Fast 0</span>
+          <span id="m-step">Step -</span>
+          <span id="m-budget">0/45</span>
+        </div>
+        <button id="copy-err-btn" class="btn sm">Copy Error</button>
+      </div>
+
+      <div class="tabs">
+        <button class="tab-btn active" data-tab="guide">Guide</button>
+        <button class="tab-btn" data-tab="activity">Activity</button>
+        <button class="tab-btn" data-tab="memory">Memory</button>
+        <button class="tab-btn" data-tab="graph">Graph</button>
+        <button class="tab-btn" data-tab="macros">Flows</button>
+        <button class="tab-btn" data-tab="safety">Safety</button>
+        <button class="tab-btn" data-tab="backends">Backends</button>
+      </div>
+
+      <div id="pane-guide" class="tab-pane active">
+        <div class="card" style="display:flex; flex-direction:column; gap:7px;">
+          <div style="font-size:12px; font-weight:600;">Quick Setup Checklist</div>
+          <div class="list-item" style="padding:4px 0; flex-direction:column; align-items:stretch; gap:5px;">
+            <div style="display:flex; justify-content:space-between; align-items:center;">
+              <div class="list-title">API Key</div>
+              <span class="list-sub" id="g-key-sub">Checking...</span>
+            </div>
+            <div class="row-inline">
+              <select id="provider-pick" class="model-pick" style="padding:5px 22px 5px 8px; font-size:11.5px;">
+                <option value="GEMINI_API_KEY">Gemini</option>
+                <option value="OPENAI_API_KEY">OpenAI</option>
+                <option value="ANTHROPIC_API_KEY">Claude</option>
+                <option value="NVIDIA_API_KEY">NVIDIA</option>
+                <option value="OPENROUTER_API_KEY">OpenRouter</option>
+                <option value="GROQ_API_KEY">Groq</option>
+                <option value="DEEPSEEK_API_KEY">DeepSeek</option>
+                <option value="MISTRAL_API_KEY">Mistral</option>
+                <option value="XAI_API_KEY">xAI (Grok)</option>
+                <option value="TOGETHER_API_KEY">Together AI</option>
+                <option value="FIREWORKS_API_KEY">Fireworks AI</option>
+                <option value="PERPLEXITY_API_KEY">Perplexity</option>
+                <option value="COHERE_API_KEY">Cohere</option>
+                <option value="AZURE_OPENAI_API_KEY">Azure OpenAI</option>
+                <option value="HUGGINGFACE_API_KEY">Hugging Face</option>
+                <option value="REPLICATE_API_TOKEN">Replicate</option>
+                <option value="CEREBRAS_API_KEY">Cerebras</option>
+                <option value="SAMBANOVA_API_KEY">SambaNova</option>
+                <option value="DASHSCOPE_API_KEY">Qwen (DashScope)</option>
+                <option value="CUSTOM_API_KEY">Custom API</option>
+              </select>
+              <input id="api-key-input" class="field" type="password" placeholder="Paste Gemini API key..." />
+              <button id="api-key-save" class="btn sm primary">Save</button>
+            </div>
+            <div class="list-sub" id="g-key-note">Gemini powers live voice &amp; screen. Other keys save locally in .env for optional adapters.</div>
+          </div>
+          <div class="list-item" style="padding:4px 0;">
+            <div class="list-meta"><div class="list-title">Your Voice Lock</div><div class="list-sub" id="g-voice-sub">Click Enroll Voice and say "Wake up Skyfall" twice</div></div>
+            <button class="btn sm" id="g-voice-btn">Enroll Voice</button>
+          </div>
+          <div class="list-item" style="padding:4px 0;">
+            <div class="list-meta"><div class="list-title">Background Noise Filter</div><div class="list-sub" id="g-mic-sub">Keep quiet for 1.5s to calibrate room noise</div></div>
+            <button class="btn sm" id="g-mic-btn">Calibrate Mic</button>
+          </div>
+          <div class="list-item" style="padding:4px 0; border-bottom:none;">
+            <div class="list-meta"><div class="list-title">Browser Companion (Signed-In Tabs)</div><div class="list-sub" id="g-ext-sub">Chrome/Edge → Extensions → Developer Mode → Load unpacked</div></div>
+            <button class="btn sm" id="g-ext-btn">Copy Folder</button>
+          </div>
+          <div class="list-item" style="padding:4px 0; border-bottom:none;">
+            <div class="list-meta"><div class="list-title" id="g-hw-title">Best Model For This Laptop</div><div class="list-sub" id="g-hw-sub">Detecting RAM, CPU, and GPU...</div></div>
+            <button class="btn sm accent-soft" id="g-hw-btn">Apply</button>
+          </div>
+        </div>
+        <div class="card chip-row" style="justify-content:space-between;">
+          <span class="sub-text"><b>Esc × 2</b> Stop &amp; Revoke · <b>Ctrl+Shift+Space</b> Pause · <b>"Wake up Skyfall"</b> Wake</span>
+          <button id="g-demo-btn" class="btn sm accent-soft">Watch &amp; Learn</button>
+        </div>
+      </div>
+
+      <div id="pane-activity" class="tab-pane">
+        <div class="chip-row" id="quick-row"></div>
+        <div class="card" style="padding:7px 9px; display:flex; flex-direction:column; gap:6px;">
+          <div class="chip-row" id="builtin-row"></div>
+          <div class="row-inline">
+            <input id="act-label" class="field" placeholder="Add action name (e.g. Incognito)..." />
+            <input id="act-chord" class="field" placeholder="Shortcut (e.g. ctrl+shift+n)" style="max-width:190px;" />
+            <button id="act-add" class="btn sm primary">Add</button>
+          </div>
+        </div>
+        <div id="checklist-card" class="card" style="display:none;">
+          <div id="checklist-body" class="checklist"></div>
+        </div>
+        <div class="card" style="flex:1; display:flex; flex-direction:column; min-height:110px;">
+          <div id="feed" class="feed"></div>
+        </div>
+      </div>
+
+      <div id="pane-memory" class="tab-pane">
+        <div class="row-inline">
+          <input id="mem-q" class="field" placeholder="Search saved memories..." />
+          <button id="mem-search" class="btn sm">Search</button>
+        </div>
+        <div class="row-inline">
+          <input id="mem-key" class="field" placeholder="Title (e.g. favorite_editor)..." style="max-width:190px;" />
+          <input id="mem-val" class="field" placeholder="Note to remember about you..." />
+          <button id="mem-add" class="btn sm primary">Add Memory</button>
+        </div>
+        <div id="mem-list" class="card" style="flex:1; overflow-y:auto;"></div>
+      </div>
+
+      <div id="pane-graph" class="tab-pane">
+        <div class="row-inline">
+          <input id="kg-q" class="field" placeholder="Filter workflow graph entities..." />
+          <button id="kg-search" class="btn sm">Filter</button>
+        </div>
+        <div class="row-inline">
+          <input id="kg-src" class="field" placeholder="From (e.g. Chrome)..." />
+          <select id="kg-rel" class="model-pick" style="padding:5px 20px 5px 7px;">
+            <option value="followed_by">followed by</option>
+            <option value="fixed_by">fixed by</option>
+            <option value="requires">requires</option>
+          </select>
+          <input id="kg-dst" class="field" placeholder="To (e.g. Notes)..." />
+          <button id="kg-add" class="btn sm primary">Add Link</button>
+        </div>
+        <div id="kg-list" class="card" style="flex:1; overflow-y:auto;"></div>
+      </div>
+
+      <div id="pane-macros" class="tab-pane">
+        <div class="row-inline">
+          <input id="macro-name" class="field" placeholder="Name for your flow or demo (optional)..." />
+          <button id="demo-btn" class="btn sm accent-soft">Record Demo</button>
+          <button id="macro-save-session" class="btn sm primary">Save Session</button>
+        </div>
+        <div class="chip-label" style="padding:2px 2px 0;">Built-In &amp; Saved Flows</div>
+        <div id="macro-list" class="card" style="max-height:175px; overflow-y:auto;"></div>
+        <div class="chip-label" style="padding:2px 2px 0;">Smart Flows (If / Then)</div>
+        <div id="wf-list" class="card" style="flex:1; min-height:70px; overflow-y:auto;"></div>
+      </div>
+
+      <div id="pane-safety" class="tab-pane">
+        <div class="card chip-row">
+          <button id="wake-btn" class="btn sm">Wake: Off</button>
+          <button id="enroll-btn" class="btn sm">Enroll Voice</button>
+          <button id="profile-btn" class="btn sm accent-soft">Mode: Balanced</button>
+          <button id="dryrun-btn" class="btn sm">Dry-Run: Off</button>
+          <button id="undo-btn" class="btn sm">Undo (0)</button>
+          <button id="export-btn" class="btn sm">Export Log</button>
+          <button id="auto-btn" class="btn sm">Startup: Off</button>
+          <button id="mon-btn" class="btn sm">Mon 1</button>
+        </div>
+        <div class="card" style="flex:1; display:flex; flex-direction:column; gap:6px;">
+          <div class="row-inline" style="justify-content:space-between;">
+            <div class="row-inline">
+              <button id="rules-tab-safety" class="btn sm accent-soft">safety_rules.json</button>
+              <button id="rules-tab-task" class="btn sm">task_rules.json</button>
+            </div>
+            <span id="telemetry-pill" class="sub-text">Stats: -</span>
+          </div>
+          <textarea id="rules-box" class="field" spellcheck="false"></textarea>
+          <div class="row-inline" style="justify-content:space-between;">
+            <span id="rules-status" class="sub-text">Edit rules live. Esc×2 always stops &amp; revokes.</span>
+            <button id="rules-save" class="btn sm primary">Save &amp; Reload</button>
+          </div>
+        </div>
+      </div>
+
+      <div id="pane-backends" class="tab-pane">
+        <div class="card backend-card">
+          <div class="backend-hdr">
+            <span>Companion Extension (Regular Chrome/Edge)</span>
+            <span id="ext-pill" class="pill-dot pill-off">Not Connected</span>
+          </div>
+          <div class="list-sub">Load the unpacked extension once to control signed-in tabs without port 9222.</div>
+          <div class="row-inline" style="margin-top:4px;">
+            <button id="ext-copy-btn" class="btn sm accent-soft">Copy Extension Folder</button>
+          </div>
+        </div>
+        <div id="backend-list" style="display:flex; flex-direction:column; gap:7px;"></div>
+      </div>
+    </div>
+  </div>
+
+<script>
+  const api = () => window.pywebview && window.pywebview.api;
+  let curMode = 'panel';
+  let drawerOpen = false;
+  let activeTab = 'guide';
+  let lastRulesLoaded = false;
+  let hwAdvice = null;
+  let rulesKind = 'safety';
+  let curConfirmId = '';
+
+  const esc = (s) => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+
+  function setView(mode) {
+    curMode = mode;
+    document.getElementById('orb-view').classList.toggle('active', mode === 'orb');
+    document.getElementById('panel-view').classList.toggle('active', mode !== 'orb');
+    if (mode === 'panel' && !drawerOpen) setTimeout(fitCompactPanel, 60);
+  }
+
+  function applyState(st) {
+    if (!st) return;
+    if (st.mode && st.mode !== curMode) setView(st.mode);
+
+    const status = st.status || 'Idle';
+    const cls = status.toLowerCase().startsWith('connect') ? 'connecting' : status.toLowerCase();
+    const orbWrap = document.getElementById('orb-wrap');
+    const miniOrb = document.getElementById('mini-orb');
+    orbWrap.className = `orb-wrap pywebview-drag-region ${cls}`;
+    miniOrb.className = `mini-orb ${cls}`;
+
+    const energy = Math.min(1, Math.max(0, Number(st.mic_level || 0)));
+    const starScale = 1 + energy * 0.28;
+    const starColor = cls === 'live' ? '#15803d' : (cls === 'acting' ? '#7c3aed' : (cls === 'paused' ? '#b45309' : '#0f62fe'));
+    document.getElementById('orb-star').style.transform = `scale(${starScale.toFixed(2)})`;
+    document.getElementById('orb-star').querySelector('path').setAttribute('fill', starColor);
+    document.getElementById('mini-star').setAttribute('fill', starColor);
+    if (energy > 0.08 && (cls === 'live' || cls === 'acting')) {
+      orbWrap.style.boxShadow = `0 0 ${Math.round(14 + energy * 24)}px rgba(21,128,61,${(0.18 + energy * 0.35).toFixed(2)})`;
+      miniOrb.style.boxShadow = `0 0 ${Math.round(6 + energy * 12)}px rgba(21,128,61,${(0.15 + energy * 0.35).toFixed(2)})`;
+    } else {
+      orbWrap.style.boxShadow = '';
+      miniOrb.style.boxShadow = '';
+    }
+
+    document.getElementById('task-title').textContent = st.title || 'Skyfall';
+    document.getElementById('task-sub').textContent = st.subtitle || status;
+    document.getElementById('timer').textContent = st.timer || '00:00';
+
+    const startBtn = document.getElementById('start-btn');
+    startBtn.textContent = st.running ? 'Stop' : 'Start';
+    startBtn.className = st.running ? 'btn stop' : 'btn primary';
+
+    const pauseBtn = document.getElementById('pause-btn');
+    pauseBtn.textContent = st.paused ? 'Resume' : 'Pause';
+    pauseBtn.className = st.paused ? 'btn warn' : 'btn';
+
+    const micBtn = document.getElementById('mic-btn');
+    micBtn.textContent = st.muted ? 'Muted' : 'Mic';
+    micBtn.className = st.muted ? 'btn warn' : 'btn';
+
+    const cBar = document.getElementById('confirm-bar');
+    if (st.pending_confirm) {
+      curConfirmId = st.pending_confirm.id || '';
+      cBar.classList.add('show');
+      document.getElementById('confirm-txt').textContent = `${st.pending_confirm.action}: ${st.pending_confirm.reason}`;
+    } else {
+      curConfirmId = '';
+      cBar.classList.remove('show');
+    }
+
+    const toast = document.getElementById('toast');
+    if (st.toast) {
+      toast.classList.add('show');
+      document.getElementById('toast-txt').textContent = `${st.toast.title}: ${st.toast.message}`;
+    } else {
+      toast.classList.remove('show');
+    }
+
+    const m = st.metrics || {};
+    document.getElementById('m-backend').textContent = m.backend || 'INIT';
+    document.getElementById('m-cap').textContent = `Cap ${m.cap_ms ?? '-'}ms (${m.kb ?? '-'}KB)`;
+    document.getElementById('m-skip').textContent = `Skip ${m.skip ?? 0}`;
+    document.getElementById('m-act').textContent = `Act ${m.act_ms ?? '-'}ms`;
+    document.getElementById('m-fast').textContent = `Fast ${m.fast ?? 0}`;
+    document.getElementById('m-step').textContent = `Step ${m.step ?? '-'}`;
+    document.getElementById('m-budget').textContent = `Budget ${m.budget ?? '0/45'}`;
+
+    // Quick-action chips
+    const qRow = document.getElementById('quick-row');
+    const qItems = st.suggestions || [];
+    const qSig = qItems.map(i => i.label).join('|');
+    if (qRow.dataset.sig !== qSig) {
+      qRow.dataset.sig = qSig;
+      qRow.innerHTML = `<span class="chip-label">Quick</span>` + qItems.map(i =>
+        `<button class="btn sm" data-quick="${esc(i.command)}">${esc(i.label)}</button>`
+      ).join('');
+    }
+
+    // Checklist
+    const chkCard = document.getElementById('checklist-card');
+    const steps = st.checklist || [];
+    const idx = st.checklist_idx || 0;
+    if (steps.length) {
+      chkCard.style.display = 'block';
+      document.getElementById('checklist-body').innerHTML = steps.slice(0, 6).map((s, i) => {
+        const mark = i < idx ? '✓' : (i === idx ? '●' : '○');
+        const col = i < idx ? 'var(--good)' : (i === idx ? 'var(--accent)' : 'var(--faint)');
+        return `<div class="chk-item ${i < idx ? 'done' : ''}"><span class="chk-dot" style="color:${col}">${mark}</span><span>${esc(s)}</span></div>`;
+      }).join('');
+    } else {
+      chkCard.style.display = 'none';
+    }
+
+    // Live feed
+    const feed = document.getElementById('feed');
+    const items = st.feed || [];
+    const fSig = items.length ? `${items.length}|${items[items.length - 1].text}` : '';
+    if (feed.dataset.sig !== fSig) {
+      feed.dataset.sig = fSig;
+      feed.innerHTML = items.map(it =>
+        `<div class="feed-line"><span class="feed-tag tag-${esc(it.speaker)}">${esc(it.speaker)}</span><span>${esc(it.text)}</span></div>`
+      ).join('') || '<div class="empty">All quiet! Click <b>Start</b> (or say "Wake up Skyfall") to talk, or open <b>Guide</b> for quick setup.</div>';
+      feed.scrollTop = feed.scrollHeight;
+    }
+
+    // Safety buttons
+    const wBtn = document.getElementById('wake-btn');
+    wBtn.textContent = st.wake_enabled ? 'Wake: On' : 'Wake: Off';
+    wBtn.className = st.wake_enabled ? 'btn sm good' : 'btn sm';
+    const eBtn = document.getElementById('enroll-btn');
+    eBtn.textContent = st.voice_locked ? 'Voice: Locked' : 'Enroll Voice';
+    eBtn.className = st.voice_locked ? 'btn sm good' : 'btn sm';
+    const pBtn = document.getElementById('profile-btn');
+    pBtn.textContent = `Mode: ${st.profile_label || 'Balanced'}`;
+    pBtn.className = st.readonly ? 'btn sm warn' : (st.profile === 'strict' ? 'btn sm stop' : 'btn sm accent-soft');
+    const aBtn = document.getElementById('auto-btn');
+    aBtn.textContent = st.autostart ? 'Startup: On' : 'Startup: Off';
+    aBtn.className = st.autostart ? 'btn sm good' : 'btn sm';
+    document.getElementById('mon-btn').textContent = `Mon ${st.monitor || 1}`;
+    const dBtn = document.getElementById('dryrun-btn');
+    dBtn.textContent = st.dry_run ? 'Dry-Run: On' : 'Dry-Run: Off';
+    dBtn.className = st.dry_run ? 'btn sm warn' : 'btn sm';
+    document.getElementById('undo-btn').textContent = `Undo (${st.undo_count || 0})`;
+    // Guide & friendly status updates
+    const gk = document.getElementById('g-key-sub');
+    if (gk) {
+      gk.textContent = st.api_key_ready ? 'Gemini Ready' : 'Key Missing';
+      gk.style.color = st.api_key_ready ? 'var(--good)' : 'var(--warn)';
+    }
+    const gv = document.getElementById('g-voice-sub');
+    if (gv) {
+      gv.textContent = st.voice_locked ? 'Active — filters out noticeably different voices' : 'Click Enroll Voice and say "Wake up Skyfall" twice';
+      document.getElementById('g-voice-btn').className = st.voice_locked ? 'btn sm good' : 'btn sm';
+      document.getElementById('g-voice-btn').textContent = st.voice_locked ? 'Re-Enroll' : 'Enroll Voice';
+    }
+    const gm = document.getElementById('g-mic-sub');
+    if (gm) gm.textContent = `Noise floor ${st.noise_floor ?? '-'} · stay quiet 1.5s to re-calibrate`;
+    const ge = document.getElementById('g-ext-sub');
+    if (ge) {
+      ge.textContent = st.companion_connected ? 'Connected to your signed-in browser tabs' : 'Chrome/Edge → Extensions → Developer Mode → Load unpacked';
+      const ep = document.getElementById('ext-pill');
+      if (ep) {
+        ep.textContent = st.companion_connected ? 'Connected' : 'Not Connected';
+        ep.className = st.companion_connected ? 'pill-dot pill-on' : 'pill-dot pill-off';
+      }
+    }
+    const rec = !!st.demo_recording;
+    const db = document.getElementById('demo-btn');
+    if (db) { db.textContent = rec ? 'Stop & Save' : 'Record Demo'; db.className = rec ? 'btn sm stop' : 'btn sm accent-soft'; }
+    const gd = document.getElementById('g-demo-btn');
+    if (gd) { gd.textContent = rec ? 'Stop & Save Demo' : 'Watch & Learn'; gd.className = rec ? 'btn sm stop' : 'btn sm accent-soft'; }
+  }
+
+  async function poll() {
+    if (!api()) return;
+    try {
+      const st = await api().get_state();
+      applyState(st);
+    } catch (_) {}
+  }
+
+  async function runQuick(cmd) {
+    if (api()) await api().send_command(cmd);
+    poll();
+  }
+
+  async function loadBuiltinActions() {
+    if (!api() || !api().get_builtin_actions) return;
+    const items = await api().get_builtin_actions();
+    const row = document.getElementById('builtin-row');
+    if (!row || !items) return;
+    row.innerHTML = `<span class="chip-label">Actions</span>` + items.map(a =>
+      `<button class="btn sm" title="${esc(a.desc)}" data-builtin="${esc(a.id)}">${esc(a.label)}</button>`
+    ).join('');
+  }
+  async function doBuiltin(id) {
+    if (api()) await api().run_builtin(id);
+    poll();
+  }
+
+  async function refreshMemory() {
+    const q = document.getElementById('mem-q').value.trim();
+    const res = await api().search_memory(q);
+    const box = document.getElementById('mem-list');
+    const rows = (res && res.results) || [];
+    box.innerHTML = rows.length ? rows.map(r =>
+      `<div class="list-item"><div class="list-meta"><div class="list-title">${esc(r.key)}</div><div class="list-sub">${esc(r.content)}</div></div><button class="btn sm" data-del-mem="${esc(r.key)}">Delete</button></div>`
+    ).join('') : '<div class="empty">No saved memories yet.</div>';
+  }
+  async function delMem(k) { await api().delete_memory(k); refreshMemory(); }
+
+  async function refreshGraph() {
+    const q = document.getElementById('kg-q').value.trim();
+    const res = await api().query_graph(q);
+    const box = document.getElementById('kg-list');
+    const rows = (res && res.edges) || [];
+    box.innerHTML = rows.length ? rows.map(e =>
+      `<div class="list-item"><div class="list-meta"><div class="list-title">${esc(e.src)} → ${esc(e.dst)}</div><div class="list-sub">${esc(e.rel)} · weight ${esc(e.weight)}</div></div></div>`
+    ).join('') : '<div class="empty">No learned workflow edges yet.</div>';
+  }
+
+  async function refreshMacros() {
+    const res = await api().list_macros();
+    const box = document.getElementById('macro-list');
+    const rows = (res && res.macros) || [];
+    box.innerHTML = rows.length ? rows.map(m =>
+      `<div class="list-item"><div class="list-meta"><div class="list-title">${esc(m.name)} (${m.steps === 1 ? '1 step' : m.steps + ' steps'})</div><div class="list-sub">${esc(m.description)}</div></div><div class="row-inline"><button class="btn sm primary" data-run-macro="${esc(m.name)}">Run</button><button class="btn sm" data-del-macro="${esc(m.name)}">Del</button></div></div>`
+    ).join('') : '<div class="empty">No saved flows yet. Click Record Demo to teach Skyfall by clicking once!</div>';
+    if (api().list_workflows) {
+      const wr = await api().list_workflows();
+      const wb = document.getElementById('wf-list');
+      const wrows = (wr && wr.workflows) || [];
+      wb.innerHTML = wrows.length ? wrows.map(w =>
+        `<div class="list-item"><div class="list-meta"><div class="list-title">${esc(w.name)} (${w.steps === 1 ? '1 step' : w.steps + ' steps'})</div><div class="list-sub">${esc(w.description)}</div></div><button class="btn sm primary" data-run-wf="${esc(w.name)}">Run</button></div>`
+      ).join('') : '<div class="empty">No smart flows found in workflows.json.</div>';
+    }
+  }
+  async function runMacro(n) { await api().run_macro(n); poll(); }
+  async function delMacro(n) { await api().delete_macro(n); refreshMacros(); }
+  async function runWf(n) { await api().run_workflow(n); poll(); }
+
+  async function refreshBackends() {
+    const rows = await api().list_backends();
+    document.getElementById('backend-list').innerHTML = (rows || []).map(b =>
+      `<div class="card backend-card"><div class="backend-hdr"><span>${esc(b.name)}</span><span class="pill-dot ${b.active ? 'pill-on' : 'pill-off'}">${b.active ? 'Active' : (b.configured ? 'Configured' : 'Optional')}</span></div><div class="list-sub">${esc(b.transport)}${b.endpoint ? ' · ' + esc(b.endpoint) : ''}</div><div class="list-sub">${esc(b.note)}</div></div>`
+    ).join('');
+  }
+
+  async function loadHwAdvice() {
+    if (!api() || !api().get_hardware_advice) return;
+    hwAdvice = await api().get_hardware_advice();
+    if (!hwAdvice || !hwAdvice.ok) return;
+    const hw = hwAdvice.hardware || {};
+    document.getElementById('g-hw-title').textContent = `Recommended: ${hwAdvice.recommended_live_model} + Ollama ${hwAdvice.recommended_ollama_model}`;
+    document.getElementById('g-hw-sub').textContent = `${hw.ram_gb} GB RAM · ${hw.cpu_threads} threads · ${hw.gpu} — ${hwAdvice.reason}`;
+  }
+
+  async function loadRules() {
+    const txt = rulesKind === 'task' ? await api().get_task_rules_text() : await api().get_rules_text();
+    document.getElementById('rules-box').value = txt || '';
+    document.getElementById('rules-tab-safety').className = rulesKind === 'safety' ? 'btn sm accent-soft' : 'btn sm';
+    document.getElementById('rules-tab-task').className = rulesKind === 'task' ? 'btn sm accent-soft' : 'btn sm';
+    const tel = await api().get_telemetry();
+    if (tel && tel.ok) {
+      document.getElementById('telemetry-pill').textContent = `OK ${tel.success_rate}% · Retry ${tel.retry_rate}% · ${tel.total_actions} acts`;
+    }
+    lastRulesLoaded = true;
+  }
+
+  // Event bindings
+  let orbDown = false, orbMoved = false;
+  document.getElementById('orb-wrap').addEventListener('mousedown', () => { orbDown = true; orbMoved = false; });
+  document.getElementById('orb-wrap').addEventListener('mousemove', () => { if (orbDown) orbMoved = true; });
+  document.getElementById('orb-wrap').addEventListener('mouseup', async () => {
+    orbDown = false;
+    if (!orbMoved && api()) await api().set_mode('panel');
+  });
+
+  document.getElementById('start-btn').onclick = () => api().toggle_session(document.getElementById('model-pick').value);
+  document.getElementById('pause-btn').onclick = () => api().toggle_pause();
+  document.getElementById('mic-btn').onclick = () => api().toggle_mute();
+  document.getElementById('web-btn').onclick = () => api().open_cdp_browser();
+  document.getElementById('orb-btn').onclick = () => api().set_mode('orb');
+  document.getElementById('quit-btn').onclick = () => api().quit_app();
+  document.getElementById('copy-err-btn').onclick = () => api().copy_last_error();
+  document.getElementById('confirm-allow').onclick = () => api().decide_confirm(true, curConfirmId);
+  document.getElementById('confirm-deny').onclick = () => api().decide_confirm(false, curConfirmId);
+
+  document.getElementById('drawer').addEventListener('click', (e) => {
+    const btn = e.target.closest('button');
+    if (!btn) return;
+    if ('quick' in btn.dataset) { runQuick(btn.dataset.quick); return; }
+    if ('builtin' in btn.dataset) { doBuiltin(btn.dataset.builtin); return; }
+    if ('delMem' in btn.dataset) { delMem(btn.dataset.delMem); return; }
+    if ('runMacro' in btn.dataset) { runMacro(btn.dataset.runMacro); return; }
+    if ('delMacro' in btn.dataset) { delMacro(btn.dataset.delMacro); return; }
+    if ('runWf' in btn.dataset) { runWf(btn.dataset.runWf); return; }
+  });
+
+  document.getElementById('more-btn').onclick = async () => {
+    drawerOpen = !drawerOpen;
+    document.getElementById('drawer').classList.toggle('open', drawerOpen);
+    document.getElementById('panel-view').classList.toggle('drawer-open', drawerOpen);
+    document.getElementById('more-btn').className = drawerOpen ? 'btn accent-soft' : 'btn';
+    await api().set_drawer(drawerOpen);
+    if (drawerOpen) {
+      if (activeTab === 'guide') loadHwAdvice();
+      if (activeTab === 'memory') refreshMemory();
+      if (activeTab === 'graph') refreshGraph();
+      if (activeTab === 'macros') refreshMacros();
+      if (activeTab === 'safety' && !lastRulesLoaded) loadRules();
+      if (activeTab === 'backends') refreshBackends();
+    }
+  };
+
+  document.querySelectorAll('.tab-btn').forEach(btn => {
+    btn.onclick = () => {
+      activeTab = btn.dataset.tab;
+      document.querySelectorAll('.tab-btn').forEach(b => b.classList.toggle('active', b === btn));
+      document.querySelectorAll('.tab-pane').forEach(p => p.classList.toggle('active', p.id === `pane-${activeTab}`));
+      if (activeTab === 'memory') refreshMemory();
+      if (activeTab === 'graph') refreshGraph();
+      if (activeTab === 'macros') refreshMacros();
+      if (activeTab === 'safety') loadRules();
+      if (activeTab === 'backends') refreshBackends();
+    };
+  });
+
+  document.getElementById('mem-search').onclick = refreshMemory;
+  document.getElementById('kg-search').onclick = refreshGraph;
+  document.getElementById('act-add').onclick = async () => {
+    const lbl = document.getElementById('act-label').value.trim();
+    const ch = document.getElementById('act-chord').value.trim();
+    const res = await api().add_custom_action(lbl, ch);
+    if (res && res.ok) {
+      document.getElementById('act-label').value = '';
+      document.getElementById('act-chord').value = '';
+      loadBuiltinActions();
+    }
+  };
+  document.getElementById('mem-add').onclick = async () => {
+    const k = document.getElementById('mem-key').value.trim();
+    const v = document.getElementById('mem-val').value.trim();
+    const res = await api().add_memory(k, v, 'user');
+    if (res && res.ok) {
+      document.getElementById('mem-key').value = '';
+      document.getElementById('mem-val').value = '';
+      refreshMemory();
+    }
+  };
+  document.getElementById('kg-add').onclick = async () => {
+    const s = document.getElementById('kg-src').value.trim();
+    const r = document.getElementById('kg-rel').value;
+    const d = document.getElementById('kg-dst').value.trim();
+    const res = await api().add_graph_edge(s, r, d);
+    if (res && res.ok) {
+      document.getElementById('kg-src').value = '';
+      document.getElementById('kg-dst').value = '';
+      refreshGraph();
+    }
+  };
+  document.getElementById('wake-btn').onclick = async () => { await api().toggle_wake(); poll(); };
+  document.getElementById('enroll-btn').onclick = async () => { await api().enroll_voice(); poll(); };
+  document.getElementById('profile-btn').onclick = async () => { await api().cycle_profile(); poll(); };
+  document.getElementById('auto-btn').onclick = async () => { await api().toggle_autostart(); poll(); };
+  document.getElementById('mon-btn').onclick = async () => { await api().cycle_monitor(); poll(); };
+  document.getElementById('dryrun-btn').onclick = async () => { await api().toggle_dry_run(); poll(); };
+  document.getElementById('undo-btn').onclick = async () => { await api().undo_last(); poll(); };
+  document.getElementById('export-btn').onclick = async () => { await api().export_timeline(); poll(); };
+  document.getElementById('macro-save-session').onclick = async () => {
+    const nm = document.getElementById('macro-name').value.trim();
+    await api().save_session_macro(nm);
+    document.getElementById('macro-name').value = '';
+    refreshMacros();
+  };
+  document.getElementById('demo-btn').onclick = async () => {
+    const nm = document.getElementById('macro-name').value.trim();
+    await api().toggle_demo_record(nm);
+    document.getElementById('macro-name').value = '';
+    refreshMacros();
+    poll();
+  };
+  document.getElementById('g-demo-btn').onclick = async () => { await api().toggle_demo_record(''); poll(); };
+  document.getElementById('g-voice-btn').onclick = async () => { await api().enroll_voice(); poll(); };
+  document.getElementById('g-mic-btn').onclick = async () => { await api().calibrate_mic(); poll(); };
+  document.getElementById('g-ext-btn').onclick = async () => { await api().copy_extension_path(); };
+  document.getElementById('ext-copy-btn').onclick = async () => { await api().copy_extension_path(); };
+  document.getElementById('g-hw-btn').onclick = async () => {
+    if (!hwAdvice) await loadHwAdvice();
+    if (!hwAdvice) return;
+    const sel = document.getElementById('model-pick');
+    if (sel) sel.value = hwAdvice.recommended_live_model;
+    let ok = true;
+    if (hwAdvice.ollama_pull_cmd && api().save_env && !String(hwAdvice.recommended_ollama_model).startsWith('none')) {
+      const res = await api().save_env('SKYFALL_OLLAMA_MODEL', hwAdvice.recommended_ollama_model);
+      ok = !!(res && res.ok);
+    }
+    const b = document.getElementById('g-hw-btn');
+    b.textContent = ok ? 'Applied' : 'Error';
+    b.className = ok ? 'btn sm good' : 'btn sm warn';
+  };
+  document.getElementById('rules-tab-safety').onclick = () => { rulesKind = 'safety'; loadRules(); };
+  document.getElementById('rules-tab-task').onclick = () => { rulesKind = 'task'; loadRules(); };
+
+  document.getElementById('rules-save').onclick = async () => {
+    const raw = document.getElementById('rules-box').value;
+    const res = rulesKind === 'task' ? await api().save_task_rules_text(raw) : await api().save_rules_text(raw);
+    const lbl = document.getElementById('rules-status');
+    lbl.textContent = res.ok ? `Saved ${rulesKind}_rules.json live.` : `Error: ${res.error}`;
+    lbl.style.color = res.ok ? 'var(--good)' : 'var(--err)';
+    poll();
+  };
+
+  const _provPick = document.getElementById('provider-pick');
+  const _keyInp = document.getElementById('api-key-input');
+  _provPick.onchange = () => {
+    const label = _provPick.options[_provPick.selectedIndex].text;
+    _keyInp.placeholder = `Paste ${label} API key...`;
+  };
+  document.getElementById('api-key-save').onclick = async () => {
+    const v = _keyInp.value.trim();
+    if (!v) return;
+    const keyName = _provPick.value;
+    const label = _provPick.options[_provPick.selectedIndex].text;
+    const res = await api().save_env(keyName, v);
+    const note = document.getElementById('g-key-note');
+    if (res && res.ok) {
+      _keyInp.value = '';
+      note.textContent = `${label} key saved locally in .env.`;
+      note.style.color = 'var(--good)';
+      refreshBackends();
+      poll();
+    } else {
+      note.textContent = `Could not save ${label} key: ${(res && res.error) || 'error'}`;
+      note.style.color = 'var(--err)';
+    }
+  };
+
+  // Reliable cross-process drag with pointer capture (works even on fast drags outside the bar!)
+  let _dragging = false, _dragSX = 0, _dragSY = 0, _dragBusy = false, _dragEl = null;
+  const _panelRoot = document.getElementById('panel-view');
+  _panelRoot.addEventListener('pointerdown', (e) => {
+    if (e.button !== 0) return;
+    if (drawerOpen && !e.target.closest('.topbar')) return;
+    if (e.target.closest('button, select, input, textarea, option')) return;
+    _dragging = true;
+    _dragSX = e.screenX;
+    _dragSY = e.screenY;
+    _dragEl = e.currentTarget;
+    try { _dragEl.setPointerCapture(e.pointerId); } catch (_) {}
+    if (api()) api().start_drag();
+  });
+  _panelRoot.addEventListener('pointermove', (e) => {
+    if (!_dragging || _dragBusy || !api()) return;
+    _dragBusy = true;
+    api().drag_move(e.screenX - _dragSX, e.screenY - _dragSY).finally(() => { _dragBusy = false; });
+  });
+  const _endDrag = (e) => {
+    if (!_dragging) return;
+    _dragging = false;
+    try { if (_dragEl) _dragEl.releasePointerCapture(e.pointerId); } catch (_) {}
+  };
+  _panelRoot.addEventListener('pointerup', _endDrag);
+  _panelRoot.addEventListener('pointercancel', _endDrag);
+
+  function fitCompactPanel() {
+    if (!api() || curMode !== 'panel' || drawerOpen) return;
+    const tb = document.querySelector('.topbar');
+    if (!tb) return;
+    const w = Math.ceil(tb.getBoundingClientRect().width) + 14;
+    const h = Math.ceil(tb.getBoundingClientRect().height) + 8;
+    api().fit_panel(w, h);
+  }
+
+  window.addEventListener('pywebviewready', () => {
+    poll().then(() => { setTimeout(fitCompactPanel, 280); loadHwAdvice(); loadBuiltinActions(); });
+    setInterval(poll, 160);
+  });
+</script>
+</body>
+</html>

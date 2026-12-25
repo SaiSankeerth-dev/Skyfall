@@ -1,0 +1,10 @@
+{
+  "enabled": true,
+  "protected_paths": [".env", "safety_rules.json", "task_rules.json", "voice_profile.npz", "package-lock.json", "poetry.lock", "uv.lock"],
+  "session_auto_recap": true,
+  "post_failure_learn": true,
+  "blocked_pre_tool_patterns": [
+    "\\b(git\\s+push\\s+--force|git\\s+reset\\s+--hard)\\b",
+    "\\b(drop\\s+table|truncate\\s+table)\\b"
+  ]
+}

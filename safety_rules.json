@@ -1,0 +1,55 @@
+{
+  "confirm_shell_launch": true,
+  "shell_launch_tokens": ["cmd", "powershell", "wt", "terminal", "regedit"],
+  "dangerous_patterns": [
+    "\\b(rm\\s+-rf|del\\s+/[sqf]|rmdir\\s+/s|remove-item\\s+.*-recurse)\\b",
+    "\\b(format\\s+[a-z]:|diskpart|bcdedit|cipher\\s+/w)\\b",
+    "\\b(shutdown|restart-computer|stop-computer)\\b",
+    "\\b(reg\\s+delete|regedit|net\\s+user|icacls\\s+.*\\/grant)\\b",
+    "\\b(powershell\\s+-enc|invoke-expression|iex\\s*\\()\\b"
+  ],
+  "sensitive_input_patterns": [
+    "(password|passwd|cvv|card\\s*number|credit\\s*card|bank\\s*pin|otp|2fa)"
+  ],
+  "allowed_url_schemes": ["http://", "https://", "about:blank"],
+  "hijack_threshold_px_logical": 140,
+  "hijack_window_s": 1.5,
+  "max_actions_per_sec": 10.0,
+  "corner_failsafe_enabled": true,
+  "double_esc_window_s": 0.6,
+  "confirm_timeout_s": 25.0,
+  "voice_lock_enabled": true,
+  "voice_lock_threshold": 0.78,
+  "dry_run": false,
+  "verify_actions": true,
+  "max_steps_per_task": 45,
+  "max_session_minutes": 25,
+  "max_no_change_streak": 4,
+  "active_profile": "balanced",
+  "profiles": {
+    "strict": {
+      "label": "Strict",
+      "readonly": false,
+      "confirm_shell_launch": true,
+      "max_actions_per_sec": 6.0,
+      "corner_failsafe_enabled": true,
+      "voice_lock_enabled": true
+    },
+    "balanced": {
+      "label": "Balanced",
+      "readonly": false,
+      "confirm_shell_launch": true,
+      "max_actions_per_sec": 10.0,
+      "corner_failsafe_enabled": true,
+      "voice_lock_enabled": true
+    },
+    "readonly": {
+      "label": "Guide Only",
+      "readonly": true,
+      "confirm_shell_launch": true,
+      "max_actions_per_sec": 4.0,
+      "corner_failsafe_enabled": true,
+      "voice_lock_enabled": true
+    }
+  }
+}

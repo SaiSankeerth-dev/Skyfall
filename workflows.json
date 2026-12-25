@@ -1,0 +1,29 @@
+{
+  "workflows": [
+    {
+      "name": "browser_check",
+      "description": "Focus browser if open and read visible page text cleanly; otherwise list open windows.",
+      "steps": [
+        {
+          "if_window_contains": "chrome",
+          "then": [
+            {"tool": "read_page_text", "args": {"max_chars": 1500}}
+          ],
+          "else": [
+            {"tool": "list_windows", "args": {}}
+          ]
+        }
+      ]
+    },
+    {
+      "name": "safe_scroll_read",
+      "description": "Read active page text, scroll down once, and read again (read-only guidance helper).",
+      "steps": [
+        {"tool": "read_page_text", "args": {"max_chars": 1200}},
+        {"tool": "scroll", "args": {"x": 500, "y": 500, "direction": "down", "clicks": 5}},
+        {"tool": "wait_seconds", "args": {"seconds": 0.4}},
+        {"tool": "read_page_text", "args": {"max_chars": 1200}}
+      ]
+    }
+  ]
+}

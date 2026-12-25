@@ -1,0 +1,5 @@
+Meet Skyfall — a free, local-first Windows 10/11 desktop AI assistant powered by Gemini Live.
+
+It wakes to your voice, hides from Alt+Tab and Zoom/Meet screen shares, ships 67 non-blocking tools with built-in Flows and everyday actions, and protects everything with Esc×2 instant revoke, Dry-Run previews, and prompt-injection scanning.
+
+Double-click Setup-Skyfall.cmd to install locally — bring your own key, keep everything on your laptop.

@@ -1,0 +1,11 @@
+{
+  "manifest_version": 3,
+  "name": "Skyfall Companion",
+  "version": "1.0.0",
+  "description": "Lets local Skyfall click and read DOM elements (including Shadow DOM & iframes) in your signed-in tabs — no debug port 9222 required.",
+  "permissions": ["tabs", "scripting", "activeTab"],
+  "host_permissions": ["<all_urls>"],
+  "background": {
+    "service_worker": "background.js"
+  }
+}

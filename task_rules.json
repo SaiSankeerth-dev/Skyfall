@@ -1,0 +1,78 @@
+{
+  "enabled": true,
+  "default": {
+    "label": "Default",
+    "preferred_tier": "cdp",
+    "verify_actions": true,
+    "dry_run": false,
+    "max_steps": 45,
+    "max_no_change_streak": 4,
+    "confirm_actions": ["launch_app"],
+    "blocked_patterns": []
+  },
+  "rules": [
+    {
+      "id": "aws_labs",
+      "label": "AWS Console / Vocareum",
+      "match_titles": ["aws", "amazon web services", "elastic beanstalk", "vocareum", "iam"],
+      "preferred_tier": "uia",
+      "verify_actions": true,
+      "dry_run": false,
+      "max_steps": 40,
+      "max_no_change_streak": 4,
+      "confirm_actions": ["launch_app"],
+      "blocked_patterns": [
+        "\\b(terminate\\s+instance|delete\\s+stack|delete\\s+bucket|delete\\s+user)\\b",
+        "\\b(submit\\s+exam|submit\\s+quiz|submit\\s+assessment|end\\s+lab)\\b"
+      ]
+    },
+    {
+      "id": "payments_banking",
+      "label": "Payments / Banking Guard",
+      "match_titles": ["checkout", "payment", "billing", "paypal", "stripe", "razorpay", "bank"],
+      "preferred_tier": "uia",
+      "verify_actions": true,
+      "dry_run": false,
+      "max_steps": 12,
+      "max_no_change_streak": 3,
+      "confirm_actions": ["click", "click_ui_element", "smart_click", "type_text", "paste_text", "type_in_ui_element", "press_key", "drag", "browser_click", "browser_find_and_click", "browser_type"],
+      "blocked_patterns": []
+    },
+    {
+      "id": "terminal",
+      "label": "Terminal / Shell",
+      "match_titles": ["powershell", "command prompt", "windows terminal", "cmd.exe", "bash"],
+      "preferred_tier": "uia",
+      "verify_actions": true,
+      "dry_run": false,
+      "max_steps": 18,
+      "max_no_change_streak": 3,
+      "confirm_actions": ["type_text", "paste_text", "type_in_ui_element", "press_key"],
+      "blocked_patterns": []
+    },
+    {
+      "id": "vscode",
+      "label": "VS Code",
+      "match_titles": ["visual studio code", "vscode"],
+      "preferred_tier": "uia",
+      "verify_actions": true,
+      "dry_run": false,
+      "max_steps": 35,
+      "max_no_change_streak": 4,
+      "confirm_actions": ["launch_app"],
+      "blocked_patterns": []
+    },
+    {
+      "id": "browser_general",
+      "label": "Browser",
+      "match_titles": ["google chrome", "mozilla firefox", "microsoft edge"],
+      "preferred_tier": "cdp",
+      "verify_actions": true,
+      "dry_run": false,
+      "max_steps": 45,
+      "max_no_change_streak": 4,
+      "confirm_actions": ["launch_app"],
+      "blocked_patterns": []
+    }
+  ]
+}
