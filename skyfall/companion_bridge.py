@@ -216,3 +216,14 @@ class CompanionBridge:
         if self.guard:
             self.guard.check_allowed("scroll", f"companion:{direction}")
         return self.call("scroll", {"direction": direction, "amount": amount, "tab_index": tab_index})
+
+    def swarm_inspect(self, max_agents: int = 4, tab_index: int = 0) -> dict[str, Any]:
+        res = self.call("swarm_inspect", {"max_agents": max_agents, "tab_index": tab_index}, timeout_s=5.0)
+        if res.get("ok") and isinstance(res.get("findings"), list):
+            clean = []
+            for f in res["findings"]:
+                txt = redact_secrets(str(f.get("text", "")))
+                inj = scan_untrusted_text(txt)
+                clean.append({**f, "text": txt, "flagged": bool(inj["flagged"])})
+            res = {**res, "findings": clean}
+        return res

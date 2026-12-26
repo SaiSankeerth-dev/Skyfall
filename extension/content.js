@@ -72,5 +72,44 @@
       window.scrollBy({ left: dx, top: dy, behavior: "instant" });
       return { ok: true, direction: d, amount: amt };
     },
+
+    swarmInspect(maxAgents) {
+      const count = Math.max(2, Math.min(4, Number(maxAgents || 4)));
+      const colors = ["#00E5FF", "#00F5A0", "#FFB800", "#FF4D79"];
+      const roles = ["Scout", "Links", "Buttons", "Audit"];
+      const sel = "h1,h2,h3,a[href],button,[role='button'],input,textarea";
+      const nodes = Array.from(document.querySelectorAll(sel)).filter((el) => {
+        const r = el.getBoundingClientRect();
+        return r.width > 24 && r.height > 14 && r.top >= 0 && r.left >= 0 && r.bottom <= window.innerHeight && r.right <= window.innerWidth;
+      });
+      const step = Math.max(1, Math.floor(nodes.length / Math.max(1, count * 2)));
+      const picks = [];
+      for (let i = 0; i < nodes.length && picks.length < count; i += step) {
+        picks.push(nodes[i]);
+      }
+      const old = document.getElementById("__skyfall_swarm_layer");
+      if (old) old.remove();
+      const layer = document.createElement("div");
+      layer.id = "__skyfall_swarm_layer";
+      layer.style.cssText = "position:fixed;inset:0;pointer-events:none;z-index:2147483647;";
+      document.documentElement.appendChild(layer);
+      const findings = [];
+      picks.forEach((el, idx) => {
+        const r = el.getBoundingClientRect();
+        const col = colors[idx % colors.length];
+        const role = roles[idx % roles.length];
+        const text = (el.innerText || el.value || el.getAttribute("aria-label") || el.tagName).trim().replace(/\s+/g, " ").slice(0, 56);
+        findings.push({ role, tag: el.tagName.toLowerCase(), text, href: el.href || "" });
+        const box = document.createElement("div");
+        box.style.cssText = `position:fixed;left:${r.left - 3}px;top:${r.top - 3}px;width:${r.width + 6}px;height:${r.height + 6}px;border:2px solid ${col};border-radius:8px;box-shadow:0 0 14px ${col}88;transition:opacity 0.3s ease;`;
+        const tag = document.createElement("div");
+        tag.textContent = `${role}: ${text.slice(0, 22)}`;
+        tag.style.cssText = `position:fixed;left:${Math.max(6, Math.min(window.innerWidth - 160, r.left))}px;top:${Math.max(6, r.top - 22)}px;background:${col};color:#07111E;font:600 11px 'Segoe UI',sans-serif;padding:2px 8px;border-radius:99px;white-space:nowrap;box-shadow:0 2px 10px rgba(0,0,0,0.22);`;
+        layer.appendChild(box);
+        layer.appendChild(tag);
+      });
+      setTimeout(() => { try { layer.remove(); } catch (_) {} }, 2600);
+      return { ok: true, count: findings.length, title: document.title, url: location.href, findings };
+    },
   };
 })();

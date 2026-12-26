@@ -18,6 +18,7 @@ def main() -> None:
     enable_wake = "--wake" in sys.argv or start_hidden
     use_classic = "--classic" in sys.argv
     allow_multi = "--allow-multi" in sys.argv
+    demo_swarm = "--demo-swarm" in sys.argv
 
     instance_lock = None
     if not allow_multi:
@@ -32,6 +33,9 @@ def main() -> None:
             try:
                 from skyfall.web_ui import SkyfallWebApp
                 app = SkyfallWebApp(start_as_orb=not start_panel, enable_wake_word=enable_wake, start_hidden=start_hidden)
+                if demo_swarm:
+                    import threading
+                    threading.Timer(1.5, app.run_swarm_demo).start()
                 app.run()
                 return
             except Exception as exc:

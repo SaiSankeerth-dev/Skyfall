@@ -6,6 +6,7 @@ import asyncio
 import json
 import os
 from pathlib import Path
+import socket
 import subprocess
 import threading
 import time
@@ -118,6 +119,7 @@ class BrowserCDPClient:
         self._msg_id = 0
         self._ws_url: str | None = None
         self._ws: Any = None
+        self._avail_cache: tuple[float, bool] | None = None
         self._loop: asyncio.AbstractEventLoop | None = None
         self._loop_thread: threading.Thread | None = None
         self._tabs_cache: tuple[float, list[dict[str, Any]]] | None = None
@@ -148,14 +150,28 @@ class BrowserCDPClient:
         self._ws_url = None
         self._loop = None
 
-    def is_available(self, timeout: float = 0.8) -> bool:
+    def is_available(self, timeout: float = 0.8, use_cache: bool = True) -> bool:
+        now = time.monotonic()
+        if use_cache and self._avail_cache is not None and now < self._avail_cache[0]:
+            return self._avail_cache[1]
+        # Fast TCP loopback probe (~1ms when closed vs ~350ms urllib timeout).
+        try:
+            with socket.create_connection(("127.0.0.1", self.port), timeout=min(float(timeout), 0.08)):
+                pass
+        except OSError:
+            self._avail_cache = (now + 2.5, False)
+            return False
+        ok = False
         try:
             with _LOCAL_OPENER.open(f"{self.base_url}/json/version", timeout=timeout) as resp:
-                return resp.status == 200
+                ok = resp.status == 200
         except Exception:
-            return False
+            ok = False
+        self._avail_cache = (now + (1.0 if ok else 2.5), ok)
+        return ok
 
     def launch_debug_browser(self, url: str = "about:blank", wait_s: float = 8.0) -> dict[str, Any]:
+        self.guard.check_allowed("browser_launch", url)
         self.guard.check_allowed("browser_navigate", url)
         if self.is_available():
             return {"ok": True, "already_running": True, "port": self.port, "ready": True}
@@ -177,9 +193,10 @@ class BrowserCDPClient:
             stderr=subprocess.DEVNULL,
         )
         self._tabs_cache = None
+        self._avail_cache = None
         deadline = time.monotonic() + max(0.0, float(wait_s))
         while time.monotonic() < deadline:
-            if self.is_available(timeout=0.4):
+            if self.is_available(timeout=0.4, use_cache=False):
                 return {"ok": True, "launched": exe, "port": self.port, "url": url, "ready": True}
             time.sleep(0.25)
         return {

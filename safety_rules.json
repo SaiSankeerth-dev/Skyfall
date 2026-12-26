@@ -1,5 +1,13 @@
 {
   "confirm_shell_launch": true,
+  "confirm_app_launch": true,
+  "confirm_browser_launch": true,
+  "confirm_risky_actions": true,
+  "confirm_calendar_actions": true,
+  "privacy_shield_enabled": true,
+  "privacy_shield_patterns": [],
+  "live_captions_enabled": true,
+  "allow_screen_capture": true,
   "shell_launch_tokens": ["cmd", "powershell", "wt", "terminal", "regedit"],
   "dangerous_patterns": [
     "\\b(rm\\s+-rf|del\\s+/[sqf]|rmdir\\s+/s|remove-item\\s+.*-recurse)\\b",

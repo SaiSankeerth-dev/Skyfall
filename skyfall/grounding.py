@@ -72,7 +72,7 @@ def smart_click_target(
         out = {**res, "tier": tier, "attempts": attempts, "latency_ms": round((time.perf_counter() - t0) * 1000, 1)}
         if not verify:
             return True, out
-        ver = verify_change(before_thumb, before_title, settle_s=0.14, frame_tracker=frame_tracker)
+        ver = verify_change(before_thumb, before_title, settle_s=0.07, frame_tracker=frame_tracker)
         out.update(ver)
         if ver["verified"]:
             return True, out

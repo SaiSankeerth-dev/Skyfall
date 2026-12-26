@@ -63,8 +63,17 @@ DEFAULT_DANGEROUS_PATTERNS = (
     r"\b(powershell\s+-enc|invoke-expression|iex\s*\()\b",
 )
 
+_RISKY_UI_RE = re.compile(
+    r"\b(delete|remove|terminate|destroy|uninstall|send|submit|purchase|buy\s+now|place\s+order|pay\s+now|checkout|publish|post\s+now|empty\s+trash|sign\s+out|log\s+out|format|wipe|reset\s+password|revoke|close\s+all)\b",
+    re.I,
+)
+
 DEFAULT_RULES: dict[str, Any] = {
     "confirm_shell_launch": True,
+    "confirm_app_launch": True,
+    "confirm_browser_launch": True,
+    "confirm_risky_actions": True,
+    "confirm_calendar_actions": True,
     "shell_launch_tokens": ["cmd", "powershell", "wt", "terminal", "regedit"],
     "dangerous_patterns": list(DEFAULT_DANGEROUS_PATTERNS),
     "sensitive_input_patterns": [r"(password|passwd|cvv|card\s*number|credit\s*card|bank\s*pin|otp|2fa)"],
@@ -79,6 +88,8 @@ DEFAULT_RULES: dict[str, Any] = {
     "voice_lock_threshold": 0.78,
     "dry_run": False,
     "verify_actions": True,
+    "privacy_shield_enabled": True,
+    "privacy_shield_patterns": [],
     "max_steps_per_task": 45,
     "max_session_minutes": 25,
     "max_no_change_streak": 4,
@@ -240,6 +251,10 @@ class SafetyGuard:
         self._shell_tokens = tuple(str(t).lower() for t in self.rules.get("shell_launch_tokens", []))
         self._allowed_schemes = tuple(str(s).lower() for s in self.rules.get("allowed_url_schemes", ["http://", "https://", "about:blank"]))
         self._confirm_shell = bool(self.rules.get("confirm_shell_launch", True))
+        self._confirm_app = bool(self.rules.get("confirm_app_launch", True))
+        self._confirm_browser_launch = bool(self.rules.get("confirm_browser_launch", True))
+        self._confirm_risky = bool(self.rules.get("confirm_risky_actions", True))
+        self._confirm_calendar = bool(self.rules.get("confirm_calendar_actions", True))
 
     def reload_rules(self, path: Path = RULES_PATH) -> None:
         with self._lock:
@@ -343,7 +358,15 @@ class SafetyGuard:
         self._log_q.put(f"{ts} [{kind}] {redact_secrets(detail)}\n")
 
     def evaluate_target(self, action: str, detail: str) -> SafetyVerdict:
-        """Check whether an app launch, URL, or text action requires confirmation."""
+        """Check whether an app launch, URL, calendar, or UI action requires confirmation."""
+        if action == "browser_launch":
+            if self._confirm_browser_launch:
+                return SafetyVerdict(False, True, f"Allow opening a separate debug Chrome/Edge window ({detail[:45]})?")
+            return SafetyVerdict(True, False)
+        if action == "calendar_add":
+            if self._confirm_calendar:
+                return SafetyVerdict(False, True, f"Add calendar event: {detail[:70]}?")
+            return SafetyVerdict(True, False)
         if action == "launch_app":
             raw = detail.strip()
             lower = raw.lower()
@@ -359,6 +382,8 @@ class SafetyGuard:
                 if lower.startswith(("http://", "https://")):
                     parsed = urlparse(raw)
                     if parsed.scheme in ("http", "https") and parsed.netloc:
+                        if self._confirm_app:
+                            return SafetyVerdict(False, True, f"Open link in browser: {raw[:60]}?")
                         return SafetyVerdict(True, False)
                 return SafetyVerdict(False, False, f"Malformed or disallowed URL: {raw[:60]}")
             for pat in self._dangerous_res:
@@ -368,6 +393,11 @@ class SafetyGuard:
                 return SafetyVerdict(False, True, f"Launch target contains shell operators: {raw[:60]}")
             if self._confirm_shell and any(tok in lower for tok in self._shell_tokens):
                 return SafetyVerdict(False, True, f"Shell/admin launch requested: {raw[:60]}")
+            if self._confirm_app:
+                return SafetyVerdict(False, True, f"Open app '{raw[:60]}'?")
+        elif action == "click":
+            if self._confirm_risky and _RISKY_UI_RE.search(detail):
+                return SafetyVerdict(False, True, f"Allow risky click action: {detail[:65]}?")
         elif action in ("type_text", "paste_text", "browser_type"):
             for pat in self._dangerous_res:
                 if pat.search(detail):

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from contextlib import contextmanager
 import ctypes
 from ctypes import wintypes
 from dataclasses import dataclass
@@ -178,22 +179,32 @@ class ScreenBounds:
 
 
 _ACTIVE_MONITOR_INDEX = 1
+_LOCAL_MSS = threading.local()
+_BOUNDS_CACHE: tuple[float, int, ScreenBounds] | None = None
+
+
+def _get_local_sct() -> mss.MSS:
+    sct = getattr(_LOCAL_MSS, "sct", None)
+    if sct is None:
+        sct = mss.MSS()
+        _LOCAL_MSS.sct = sct
+    return sct
 
 
 def list_monitors() -> list[dict]:
     """List connected physical displays (1-based mss indices)."""
-    with mss.MSS() as sct:
-        out = []
-        for idx in range(1, len(sct.monitors)):
-            m = sct.monitors[idx]
-            out.append({
-                "index": idx,
-                "left": int(m["left"]),
-                "top": int(m["top"]),
-                "width": int(m["width"]),
-                "height": int(m["height"]),
-            })
-        return out
+    sct = _get_local_sct()
+    out = []
+    for idx in range(1, len(sct.monitors)):
+        m = sct.monitors[idx]
+        out.append({
+            "index": idx,
+            "left": int(m["left"]),
+            "top": int(m["top"]),
+            "width": int(m["width"]),
+            "height": int(m["height"]),
+        })
+    return out
 
 
 def get_active_monitor_index() -> int:
@@ -201,25 +212,34 @@ def get_active_monitor_index() -> int:
 
 
 def set_active_monitor_index(index: int) -> int:
-    global _ACTIVE_MONITOR_INDEX
+    global _ACTIVE_MONITOR_INDEX, _BOUNDS_CACHE
     mons = list_monitors()
     if not mons:
         _ACTIVE_MONITOR_INDEX = 1
+        _BOUNDS_CACHE = None
         return 1
     _ACTIVE_MONITOR_INDEX = max(1, min(len(mons), int(index)))
+    _BOUNDS_CACHE = None
     return _ACTIVE_MONITOR_INDEX
 
 
 def get_primary_bounds() -> ScreenBounds:
-    with mss.MSS() as sct:
-        idx = max(1, min(len(sct.monitors) - 1, _ACTIVE_MONITOR_INDEX))
-        mon = sct.monitors[idx]
-        return ScreenBounds(
-            left=int(mon["left"]),
-            top=int(mon["top"]),
-            width=int(mon["width"]),
-            height=int(mon["height"]),
-        )
+    global _BOUNDS_CACHE
+    now = time.monotonic()
+    mon_idx = _ACTIVE_MONITOR_INDEX
+    if _BOUNDS_CACHE is not None and now < _BOUNDS_CACHE[0] and _BOUNDS_CACHE[1] == mon_idx:
+        return _BOUNDS_CACHE[2]
+    sct = _get_local_sct()
+    idx = max(1, min(len(sct.monitors) - 1, mon_idx))
+    mon = sct.monitors[idx]
+    bounds = ScreenBounds(
+        left=int(mon["left"]),
+        top=int(mon["top"]),
+        width=int(mon["width"]),
+        height=int(mon["height"]),
+    )
+    _BOUNDS_CACHE = (now + 2.0, mon_idx, bounds)
+    return bounds
 
 
 def norm_to_screen(x_norm: float, y_norm: float, bounds: ScreenBounds | None = None) -> tuple[int, int]:
@@ -240,12 +260,12 @@ def screen_to_norm(x: int, y: int, bounds: ScreenBounds | None = None) -> tuple[
 
 
 def capture_screen_jpeg(max_width: int = 1280, quality: int = 72) -> tuple[bytes, ScreenBounds]:
-    with mss.MSS() as sct:
-        idx = max(1, min(len(sct.monitors) - 1, _ACTIVE_MONITOR_INDEX))
-        mon = sct.monitors[idx]
-        bounds = ScreenBounds(int(mon["left"]), int(mon["top"]), int(mon["width"]), int(mon["height"]))
-        raw = sct.grab(mon)
-        img = Image.frombytes("RGB", raw.size, raw.bgra, "raw", "BGRX")
+    sct = _get_local_sct()
+    idx = max(1, min(len(sct.monitors) - 1, _ACTIVE_MONITOR_INDEX))
+    mon = sct.monitors[idx]
+    bounds = ScreenBounds(int(mon["left"]), int(mon["top"]), int(mon["width"]), int(mon["height"]))
+    raw = sct.grab(mon)
+    img = Image.frombytes("RGB", raw.size, raw.bgra, "raw", "BGRX")
     if img.width > max_width:
         scale = max_width / img.width
         img = img.resize((max_width, max(1, round(img.height * scale))), Image.Resampling.BILINEAR)
@@ -491,6 +511,51 @@ def _score_element_name(query: str, name: str, control_type: str = "", type_filt
     return 0
 
 
+_SELF_SKIP_TITLES = frozenset({"skyfall", "skyfall orb", "taskbar", "program manager", "windows input experience"})
+
+
+def _hwnd_pid(hwnd: int) -> int:
+    pid = wintypes.DWORD(0)
+    try:
+        user32.GetWindowThreadProcessId(wintypes.HWND(hwnd), ctypes.byref(pid))
+        return int(pid.value)
+    except Exception:
+        return 0
+
+
+def _self_hwnds_covering(points: list[tuple[int, int]], own_pid: int | None = None, margin_px: int = 2) -> list[int]:
+    """Return visible top-level Skyfall HWNDs whose screen rect covers any target (x, y) point."""
+    if not points:
+        return []
+    pid = os.getpid() if own_pid is None else int(own_pid)
+    hits: list[int] = []
+    EnumWindowsProc = ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)
+
+    def _cb(hwnd: int, _lp: int) -> bool:
+        try:
+            if not user32.IsWindowVisible(hwnd) or user32.IsIconic(hwnd):
+                return True
+            if _hwnd_pid(hwnd) != pid:
+                return True
+            rect = wintypes.RECT()
+            if not user32.GetWindowRect(hwnd, ctypes.byref(rect)):
+                return True
+            if (rect.right - rect.left) <= 4 or (rect.bottom - rect.top) <= 4:
+                return True
+            l, t, r, b = rect.left - margin_px, rect.top - margin_px, rect.right + margin_px, rect.bottom + margin_px
+            if any(l <= px <= r and t <= py <= b for px, py in points):
+                hits.append(int(hwnd))
+        except Exception:
+            pass
+        return True
+
+    try:
+        user32.EnumWindows(EnumWindowsProc(_cb), 0)
+    except Exception:
+        pass
+    return hits
+
+
 class DesktopController:
     """Safety-gated mouse, keyboard, clipboard, window, and UIA control on Windows."""
 
@@ -504,6 +569,112 @@ class DesktopController:
         self._uia_cache: dict[int, tuple[float, str, list[dict]]] = {}
         self._uia_cache_lock = threading.Lock()
         self._uia_cache_ttl_s = 2.5
+        self._own_pid: int = os.getpid()
+        self._last_user_hwnd: int = 0
+
+    def is_own_window(self, hwnd: int) -> bool:
+        if not hwnd:
+            return False
+        if _hwnd_pid(hwnd) == self._own_pid:
+            return True
+        try:
+            ln = user32.GetWindowTextLengthW(wintypes.HWND(hwnd))
+            if ln > 0:
+                buf = ctypes.create_unicode_buffer(ln + 1)
+                user32.GetWindowTextW(wintypes.HWND(hwnd), buf, ln + 1)
+                if buf.value.strip().lower() in ("skyfall", "skyfall orb"):
+                    return True
+        except Exception:
+            pass
+        return False
+
+    def update_last_user_window(self, hwnd: int | None = None) -> int:
+        """Remember the latest visible non-Skyfall foreground window so input returns there."""
+        try:
+            h = int(hwnd if hwnd is not None else user32.GetForegroundWindow())
+            if h and user32.IsWindow(h) and user32.IsWindowVisible(h) and not self.is_own_window(h):
+                ln = user32.GetWindowTextLengthW(h)
+                if ln > 0:
+                    buf = ctypes.create_unicode_buffer(ln + 1)
+                    user32.GetWindowTextW(h, buf, ln + 1)
+                    title = buf.value.strip().lower()
+                    if title and title not in _SELF_SKIP_TITLES:
+                        self._last_user_hwnd = h
+        except Exception:
+            pass
+        return self._last_user_hwnd
+
+    def ensure_user_focus(self) -> bool:
+        """If Skyfall's panel/orb holds keyboard focus, hand focus back to the user's app on screen."""
+        try:
+            fg = int(user32.GetForegroundWindow())
+        except Exception:
+            return False
+        if fg and not self.is_own_window(fg):
+            self.update_last_user_window(fg)
+            return True
+        target = self._last_user_hwnd
+        if not (target and user32.IsWindow(target) and user32.IsWindowVisible(target) and not self.is_own_window(target)):
+            target = 0
+            for w in self.list_windows():
+                if w["title"].lower() in _SELF_SKIP_TITLES or self.is_own_window(w["hwnd"]):
+                    continue
+                target = int(w["hwnd"])
+                break
+        if not target:
+            return False
+        return self._focus_hwnd(target)
+
+    def _focus_hwnd(self, target: int) -> bool:
+        try:
+            if user32.IsIconic(target):
+                user32.ShowWindow(target, 9)  # SW_RESTORE
+            if user32.SetForegroundWindow(target):
+                time.sleep(0.025)
+                return True
+            cur_tid = ctypes.windll.kernel32.GetCurrentThreadId()
+            tgt_tid = user32.GetWindowThreadProcessId(wintypes.HWND(target), None)
+            attached = False
+            try:
+                if tgt_tid and tgt_tid != cur_tid:
+                    attached = bool(user32.AttachThreadInput(cur_tid, tgt_tid, True))
+                user32.BringWindowToTop(wintypes.HWND(target))
+                user32.SetForegroundWindow(wintypes.HWND(target))
+            finally:
+                if attached:
+                    user32.AttachThreadInput(cur_tid, tgt_tid, False)
+            time.sleep(0.025)
+            return int(user32.GetForegroundWindow()) == target
+        except Exception:
+            return False
+
+    @contextmanager
+    def _hide_self_under(self, *points: tuple[int, int]):
+        """Temporarily hide Skyfall's topmost panel/orb if it covers the target screen coordinate."""
+        hidden = _self_hwnds_covering(list(points), own_pid=self._own_pid)
+        if not hidden:
+            yield
+            return
+        for hwnd in hidden:
+            try:
+                user32.ShowWindow(wintypes.HWND(hwnd), 0)  # SW_HIDE
+            except Exception:
+                pass
+        time.sleep(0.015)
+        try:
+            yield
+        finally:
+            for hwnd in hidden:
+                try:
+                    user32.ShowWindow(wintypes.HWND(hwnd), 4)  # SW_SHOWNOACTIVATE
+                    user32.SetWindowPos(
+                        wintypes.HWND(hwnd),
+                        ctypes.c_void_p(-1),  # HWND_TOPMOST
+                        0, 0, 0, 0,
+                        0x0002 | 0x0001 | 0x0010,  # SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE
+                    )
+                except Exception:
+                    pass
 
     def invalidate_uia_cache(self) -> None:
         with self._uia_cache_lock:
@@ -537,33 +708,35 @@ class DesktopController:
         return self.guard.get_cursor_pos()
 
     def _click_screen_px(self, sx: int, sy: int, button: str = "left", clicks: int = 1) -> dict:
-        actual_x, actual_y = self._move_pointer_abs(sx, sy)
-        time.sleep(0.025)  # Let hover states/menus settle before pressing down.
-        self._emit_visual(sx, sy, f"{button} click")
+        with self._hide_self_under((sx, sy)):
+            actual_x, actual_y = self._move_pointer_abs(sx, sy)
+            time.sleep(0.025)  # Let hover states/menus settle before pressing down.
+            self._emit_visual(sx, sy, f"{button} click")
 
-        btn = button.lower()
-        if btn == "right":
-            down_flag, up_flag = MOUSEEVENTF_RIGHTDOWN, MOUSEEVENTF_RIGHTUP
-        elif btn == "middle":
-            down_flag, up_flag = MOUSEEVENTF_MIDDLEDOWN, MOUSEEVENTF_MIDDLEUP
-        else:
-            down_flag, up_flag = MOUSEEVENTF_LEFTDOWN, MOUSEEVENTF_LEFTUP
+            btn = button.lower()
+            if btn == "right":
+                down_flag, up_flag = MOUSEEVENTF_RIGHTDOWN, MOUSEEVENTF_RIGHTUP
+            elif btn == "middle":
+                down_flag, up_flag = MOUSEEVENTF_MIDDLEDOWN, MOUSEEVENTF_MIDDLEUP
+            else:
+                down_flag, up_flag = MOUSEEVENTF_LEFTDOWN, MOUSEEVENTF_LEFTUP
 
-        count = max(1, min(3, int(clicks)))
-        for i in range(count):
+            count = max(1, min(3, int(clicks)))
+            for i in range(count):
+                self.guard.mark_ai_cursor(sx, sy)
+                down = INPUT(type=INPUT_MOUSE)
+                down.union.mi = MOUSEINPUT(0, 0, 0, down_flag, 0, 0)
+                self._send_inputs([down])
+                time.sleep(0.035)  # Real button hold so React/Cloudscape/Chrome never drops 0ms clicks.
+                up = INPUT(type=INPUT_MOUSE)
+                up.union.mi = MOUSEINPUT(0, 0, 0, up_flag, 0, 0)
+                self._send_inputs([up])
+                if i + 1 < count:
+                    time.sleep(0.055)
             self.guard.mark_ai_cursor(sx, sy)
-            down = INPUT(type=INPUT_MOUSE)
-            down.union.mi = MOUSEINPUT(0, 0, 0, down_flag, 0, 0)
-            self._send_inputs([down])
-            time.sleep(0.035)  # Real button hold so React/Cloudscape/Chrome never drops 0ms clicks.
-            up = INPUT(type=INPUT_MOUSE)
-            up.union.mi = MOUSEINPUT(0, 0, 0, up_flag, 0, 0)
-            self._send_inputs([up])
-            if i + 1 < count:
-                time.sleep(0.055)
-        self.guard.mark_ai_cursor(sx, sy)
-        self.invalidate_uia_cache()
-        final_x, final_y = self.guard.get_cursor_pos()
+            self.invalidate_uia_cache()
+            final_x, final_y = self.guard.get_cursor_pos()
+        self.update_last_user_window()
         return {
             "ok": True,
             "screen_x": sx,
@@ -597,45 +770,48 @@ class DesktopController:
         self.guard.check_allowed("drag", f"({x1_norm},{y1_norm})->({x2_norm},{y2_norm})")
         sx1, sy1 = norm_to_screen(x1_norm, y1_norm)
         sx2, sy2 = norm_to_screen(x2_norm, y2_norm)
-        self._move_pointer_abs(sx1, sy1)
-        time.sleep(0.04)
-        self._emit_visual(sx1, sy1, "drag")
+        with self._hide_self_under((sx1, sy1), (sx2, sy2)):
+            self._move_pointer_abs(sx1, sy1)
+            time.sleep(0.04)
+            self._emit_visual(sx1, sy1, "drag")
 
-        down = INPUT(type=INPUT_MOUSE)
-        down.union.mi = MOUSEINPUT(0, 0, 0, MOUSEEVENTF_LEFTDOWN, 0, 0)
-        self._send_inputs([down])
-        time.sleep(0.03)
-        for step in range(1, 13):
-            ix = round(sx1 + (sx2 - sx1) * (step / 12))
-            iy = round(sy1 + (sy2 - sy1) * (step / 12))
-            self._move_pointer_abs(ix, iy)
-            time.sleep(0.015)
-        up = INPUT(type=INPUT_MOUSE)
-        up.union.mi = MOUSEINPUT(0, 0, 0, MOUSEEVENTF_LEFTUP, 0, 0)
-        self._send_inputs([up])
-        self._emit_visual(sx2, sy2, "drop")
-        self.guard.mark_ai_cursor(sx2, sy2)
+            down = INPUT(type=INPUT_MOUSE)
+            down.union.mi = MOUSEINPUT(0, 0, 0, MOUSEEVENTF_LEFTDOWN, 0, 0)
+            self._send_inputs([down])
+            time.sleep(0.03)
+            for step in range(1, 13):
+                ix = round(sx1 + (sx2 - sx1) * (step / 12))
+                iy = round(sy1 + (sy2 - sy1) * (step / 12))
+                self._move_pointer_abs(ix, iy)
+                time.sleep(0.015)
+            up = INPUT(type=INPUT_MOUSE)
+            up.union.mi = MOUSEINPUT(0, 0, 0, MOUSEEVENTF_LEFTUP, 0, 0)
+            self._send_inputs([up])
+            self._emit_visual(sx2, sy2, "drop")
+            self.guard.mark_ai_cursor(sx2, sy2)
         return {"ok": True, "from": [sx1, sy1], "to": [sx2, sy2]}
 
     def scroll(self, x_norm: float, y_norm: float, direction: str = "down", clicks: int = 4) -> dict:
         self.guard.check_allowed("scroll", f"{direction} x{clicks}")
         sx, sy = norm_to_screen(x_norm, y_norm)
-        self._move_pointer_abs(sx, sy)
-        time.sleep(0.025)
-        self._emit_visual(sx, sy, f"scroll {direction}")
-        d = direction.lower()
-        delta = 120 * max(1, min(20, int(clicks)))
-        if d in ("down", "left"):
-            delta = -delta
-        flag = MOUSEEVENTF_HWHEEL if d in ("left", "right") else MOUSEEVENTF_WHEEL
-        evt = INPUT(type=INPUT_MOUSE)
-        evt.union.mi = MOUSEINPUT(0, 0, ctypes.c_uint32(delta).value, flag, 0, 0)
-        self._send_inputs([evt])
-        self.invalidate_uia_cache()
+        with self._hide_self_under((sx, sy)):
+            self._move_pointer_abs(sx, sy)
+            time.sleep(0.025)
+            self._emit_visual(sx, sy, f"scroll {direction}")
+            d = direction.lower()
+            delta = 120 * max(1, min(20, int(clicks)))
+            if d in ("down", "left"):
+                delta = -delta
+            flag = MOUSEEVENTF_HWHEEL if d in ("left", "right") else MOUSEEVENTF_WHEEL
+            evt = INPUT(type=INPUT_MOUSE)
+            evt.union.mi = MOUSEINPUT(0, 0, ctypes.c_uint32(delta).value, flag, 0, 0)
+            self._send_inputs([evt])
+            self.invalidate_uia_cache()
         return {"ok": True, "direction": d, "clicks": clicks}
 
     def type_text(self, text: str, press_enter: bool = False) -> dict:
         self.guard.check_allowed("type_text", text)
+        self.ensure_user_focus()
         events: list[INPUT] = []
         for ch in text:
             if ch == "\n":
@@ -664,6 +840,7 @@ class DesktopController:
 
     def paste_text(self, text: str, press_enter: bool = False) -> dict:
         self.guard.check_allowed("paste_text", text)
+        self.ensure_user_focus()
         pyperclip.copy(text)
         time.sleep(0.025)
         self._press_chord_raw("ctrl+v")
@@ -695,6 +872,7 @@ class DesktopController:
 
     def press_key(self, chord: str) -> dict:
         self.guard.check_allowed("press_key", chord)
+        self.ensure_user_focus()
         self._press_chord_raw(chord)
         return {"ok": True, "chord": chord}
 
@@ -785,6 +963,34 @@ class DesktopController:
             "foreground_verified": verified,
         }
 
+    @staticmethod
+    def _resolve_app_path(name: str) -> str | None:
+        """Resolve common Start Menu shortcuts or per-user Programs EXEs safely (no shell)."""
+        needle = re.sub(r"[^a-z0-9]+", "", str(name or "").lower())
+        if not needle or len(needle) < 2:
+            return None
+        roots = [
+            Path(os.getenv("APPDATA", "")) / "Microsoft" / "Windows" / "Start Menu" / "Programs",
+            Path(os.getenv("PROGRAMDATA", "")) / "Microsoft" / "Windows" / "Start Menu" / "Programs",
+        ]
+        for base in roots:
+            if not base.is_dir():
+                continue
+            for lnk in base.rglob("*.lnk"):
+                stem = re.sub(r"[^a-z0-9]+", "", lnk.stem.lower())
+                if stem == needle or (len(needle) >= 4 and needle in stem):
+                    return str(lnk)
+        local_prog = Path(os.getenv("LOCALAPPDATA", "")) / "Programs"
+        if local_prog.is_dir():
+            for d in local_prog.iterdir():
+                if not d.is_dir():
+                    continue
+                if needle in re.sub(r"[^a-z0-9]+", "", d.name.lower()):
+                    for exe in d.glob("*.exe"):
+                        if "uninstall" not in exe.name.lower():
+                            return str(exe)
+        return None
+
     def launch_app(self, target: str) -> dict:
         raw = str(target or "").strip()
         self.guard.check_allowed("launch_app", raw)
@@ -795,10 +1001,34 @@ class DesktopController:
                 if parsed.scheme not in ("http", "https") or not parsed.netloc:
                     return {"ok": False, "error": f"Blocked invalid URL: {raw[:60]}"}
             webbrowser.open(raw)
-        else:
+            time.sleep(0.4)
+            return {"ok": True, "launched": raw}
+        # 1. If a matching window is already open, focus it cleanly instead of failing with WinError 2.
+        best_hwnd, best_title, best_score = 0, "", 0
+        for w in self.list_windows():
+            wt = str(w.get("title") or "")
+            if wt.lower() in _SELF_SKIP_TITLES:
+                continue
+            sc = score_window_title(raw, wt)
+            if sc > best_score:
+                best_score = sc
+                best_hwnd = int(w.get("hwnd") or 0)
+                best_title = wt
+        if best_hwnd and best_score >= 2:
+            if self._focus_hwnd(best_hwnd):
+                return {"ok": True, "focused_existing": True, "window": best_title}
+        # 2. Try os.startfile directly, then Start Menu / Programs shortcut resolution.
+        try:
             os.startfile(raw)
-        time.sleep(0.4)
-        return {"ok": True, "launched": raw}
+            time.sleep(0.4)
+            return {"ok": True, "launched": raw}
+        except FileNotFoundError:
+            resolved = self._resolve_app_path(raw)
+            if resolved:
+                os.startfile(resolved)
+                time.sleep(0.4)
+                return {"ok": True, "launched": raw, "resolved_path": resolved}
+            return {"ok": False, "error": f"App '{raw}' is not open and was not found on PATH or Start Menu."}
 
     @staticmethod
     def clipboard_read() -> dict:
@@ -819,11 +1049,11 @@ class DesktopController:
                 return best_ctrl, (best_ctrl.Name or "").strip()
         fg = auto.GetForegroundControl()
         fg_name = (fg.Name or "").strip() if fg else ""
-        if fg_name and fg_name.lower() not in ("skyfall", "taskbar", "program manager"):
+        if fg_name and fg_name.lower() not in _SELF_SKIP_TITLES:
             return fg, fg_name
-        # If Skyfall's bar, captions, or Taskbar hold focus, inspect the active app window behind it.
+        # If Skyfall's bar, orb, captions, or Taskbar hold focus, inspect the active app window behind it.
         for w in cls.list_windows():
-            if w["title"].lower() in ("skyfall", "taskbar", "program manager"):
+            if w["title"].lower() in _SELF_SKIP_TITLES:
                 continue
             try:
                 ctrl = auto.ControlFromHandle(w["hwnd"])

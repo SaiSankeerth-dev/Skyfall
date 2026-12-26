@@ -64,6 +64,16 @@ async function handleCmd(msg) {
     });
     return result || { ok: false, error: "No result" };
   }
+  if (cmd === "swarm_inspect") {
+    const tab = await activeTab(args.tab_index);
+    await ensureHelper(tab.id);
+    const [{ result }] = await chrome.scripting.executeScript({
+      target: { tabId: tab.id },
+      func: (n) => window.__skyfallCompanion.swarmInspect(n),
+      args: [Number(args.max_agents || 4)],
+    });
+    return result || { ok: false, error: "No result" };
+  }
   return { ok: false, error: `Unknown cmd: ${cmd}` };
 }
 
