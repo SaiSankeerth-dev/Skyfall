@@ -214,6 +214,279 @@ class AnnotationOverlay:
         self._root.after(0, _clr)
 
 
+def _contrast_ink(hex_color: str) -> str:
+    """Return high-contrast text ink (#07111E or #FFFFFF) for a bright neon pill background."""
+    h = str(hex_color or "").lstrip("#")
+    if len(h) != 6:
+        return "#FFFFFF"
+    try:
+        r, g, b = int(h[0:2], 16), int(h[2:4], 16), int(h[4:6], 16)
+        lum = (0.299 * r + 0.587 * g + 0.114 * b) / 255.0
+        return "#07111E" if lum > 0.62 else "#FFFFFF"
+    except Exception:
+        return "#FFFFFF"
+
+
+class SwarmCursorOverlay:
+    """HiDPI, click-through multi-cursor swarm overlay with neon glow halos, comet trails, and rounded pills."""
+
+    def __init__(self, root: tk.Tk, *, exclude_from_capture: bool = False) -> None:
+        self._root = root
+        self._scale = _get_dpi_scale()
+        bounds = get_primary_bounds()
+        self._bounds = bounds
+        self._win = tk.Toplevel(root)
+        self._win.title("Skyfall Swarm Cursors")
+        self._win.overrideredirect(True)
+        self._win.attributes("-topmost", True)
+        self._win.attributes("-transparentcolor", "#010101")
+        self._win.attributes("-alpha", 0.96)
+        self._win.configure(bg="#010101")
+        self._win.geometry(f"{bounds.width}x{bounds.height}+{bounds.left}+{bounds.top}")
+        self._canvas = tk.Canvas(
+            self._win, width=bounds.width, height=bounds.height, bg="#010101", highlightthickness=0
+        )
+        self._canvas.pack()
+        self._win.withdraw()
+        self._shown = False
+        _make_click_through(self._win)
+        self._hwnd = None
+        try:
+            self._hwnd = ctypes.windll.user32.GetParent(self._win.winfo_id()) or self._win.winfo_id()
+            self.set_exclude_from_capture(exclude_from_capture)
+        except Exception:
+            pass
+        self._cursors: dict[str, dict] = {}
+        self._anim_id = None
+        self._phase = 0.0
+
+    def set_exclude_from_capture(self, exclude: bool) -> bool:
+        if not self._hwnd:
+            return False
+        try:
+            u32 = ctypes.windll.user32
+            u32.SetWindowDisplayAffinity.argtypes = [ctypes.c_void_p, ctypes.c_uint]
+            u32.SetWindowDisplayAffinity.restype = ctypes.c_bool
+            return bool(u32.SetWindowDisplayAffinity(self._hwnd, 0x00000011 if exclude else 0x00000000))
+        except Exception:
+            return False
+
+    def _sync_bounds(self) -> None:
+        b = get_primary_bounds()
+        if b != self._bounds:
+            self._bounds = b
+            self._win.geometry(f"{b.width}x{b.height}+{b.left}+{b.top}")
+            self._canvas.config(width=b.width, height=b.height)
+
+    def move_cursor(
+        self, agent_id: str, label: str, color: str, x_norm: float, y_norm: float, note: str = ""
+    ) -> None:
+        def _upd() -> None:
+            if not self._shown:
+                self._sync_bounds()
+                self._scale = _get_dpi_scale()
+            sx, sy = norm_to_screen(x_norm, y_norm, self._bounds)
+            lx, ly = float(sx - self._bounds.left), float(sy - self._bounds.top)
+            cur = self._cursors.get(agent_id)
+            if cur is None:
+                cur = {
+                    "x": lx, "y": ly, "tx": lx, "ty": ly,
+                    "t1x": lx, "t1y": ly, "t2x": lx, "t2y": ly,
+                    "color": color, "label": label, "note": note,
+                    "items": None, "last_tag": "", "last_col": "", "pill_w": 0.0,
+                    "pulse": 1.0,
+                }
+                self._cursors[agent_id] = cur
+            else:
+                cur["tx"], cur["ty"] = lx, ly
+                cur["color"] = color
+                cur["label"] = label
+                cur["note"] = note
+                cur["pulse"] = 1.0
+            self._draw_cursor(cur)
+            if not self._shown:
+                self._shown = True
+                self._win.deiconify()
+                _make_click_through(self._win)
+                self._win.lift()
+            if self._anim_id is None:
+                self._anim_id = self._root.after(16, self._tick)
+
+        try:
+            self._root.after(0, _upd)
+        except Exception:
+            pass
+
+    def _draw_cursor(self, cur: dict) -> None:
+        c = self._canvas
+        s = self._scale
+        x, y = cur["x"], cur["y"]
+        col = cur["color"] or "#00E5FF"
+        ink = _contrast_ink(col)
+        tag_text = f"{cur['label']}" + (f" · {cur['note']}" if cur["note"] else "")
+        tag_text = tag_text[:34]
+
+        # Smooth breathing pulse + arrival flare
+        flare = cur.get("pulse", 0.0)
+        breathe = 0.5 + 0.5 * math.sin(self._phase)
+        outer_r = (16.0 + 4.5 * breathe + 9.0 * flare) * s
+        inner_r = (8.5 + 1.5 * breathe) * s
+        trail_dx = cur["tx"] - x
+        trail_dy = cur["ty"] - y
+        moving = (trail_dx * trail_dx + trail_dy * trail_dy) > (3.0 * s * s)
+
+        # Scaled crisp Figma-style pointer arrow
+        ptr_pts = [
+            x, y,
+            x + 1.5 * s, y + 20.5 * s,
+            x + 6.8 * s, y + 14.8 * s,
+            x + 14.5 * s, y + 13.8 * s,
+        ]
+        # Bright specular highlight line inside the arrow edge
+        spec_pts = [x + 2.6 * s, y + 4.2 * s, x + 3.2 * s, y + 14.8 * s]
+        pill_h = round(21.0 * s)
+        rad = pill_h / 2.0
+        font_pt = max(8, round(8.5 * s / 1.0 if s <= 1.25 else 9))
+        # Tk point-sized fonts are already DPI-scaled by Windows; scale padding physically!
+        pad_x = round(9.0 * s)
+
+        if cur["items"] is None:
+            t2 = c.create_oval(x - 3 * s, y - 3 * s, x + 3 * s, y + 3 * s, fill=col, outline="")
+            t1 = c.create_oval(x - 4.5 * s, y - 4.5 * s, x + 4.5 * s, y + 4.5 * s, fill="#FFFFFF", outline=col, width=max(1, round(s * 0.7)))
+            outer = c.create_oval(x - outer_r, y - outer_r, x + outer_r, y + outer_r, outline=col, width=max(2, round(2.0 * s)))
+            inner = c.create_oval(x - inner_r, y - inner_r, x + inner_r, y + inner_r, outline="#FFFFFF", width=max(1, round(1.5 * s)))
+            arrow = c.create_polygon(ptr_pts, fill=col, outline="#FFFFFF", width=max(2, round(1.6 * s)), joinstyle="round")
+            spec = c.create_line(*spec_pts, fill="#FFFFFF", width=max(1, round(0.9 * s)))
+            # Rounded capsule pill: left cap, right cap, middle body, text
+            p_l = c.create_oval(0, 0, pill_h, pill_h, fill=col, outline="#FFFFFF", width=max(1, round(1.1 * s)))
+            p_r = c.create_oval(0, 0, pill_h, pill_h, fill=col, outline="#FFFFFF", width=max(1, round(1.1 * s)))
+            p_m = c.create_rectangle(0, 0, pill_h, pill_h, fill=col, outline="")
+            p_top = c.create_line(0, 0, 1, 0, fill="#FFFFFF", width=max(1, round(1.1 * s)))
+            p_bot = c.create_line(0, 0, 1, 0, fill="#FFFFFF", width=max(1, round(1.1 * s)))
+            txt = c.create_text(0, 0, text=tag_text, anchor="w", fill=ink, font=("Segoe UI Semibold", font_pt))
+            cur["items"] = (t2, t1, outer, inner, arrow, spec, p_l, p_r, p_m, p_top, p_bot, txt)
+            cur["last_tag"] = tag_text
+            cur["last_col"] = col
+            bb = c.bbox(txt)
+            tw = (bb[2] - bb[0]) if bb else (len(tag_text) * 6.8 * s)
+            cur["pill_w"] = max(pill_h + round(24 * s), tw + pad_x * 2)
+        else:
+            t2, t1, outer, inner, arrow, spec, p_l, p_r, p_m, p_top, p_bot, txt = cur["items"]
+            if tag_text != cur["last_tag"]:
+                c.itemconfig(txt, text=tag_text)
+                cur["last_tag"] = tag_text
+                bb = c.bbox(txt)
+                tw = (bb[2] - bb[0]) if bb else (len(tag_text) * 6.8 * s)
+                cur["pill_w"] = max(pill_h + round(24 * s), tw + pad_x * 2)
+            if col != cur["last_col"]:
+                c.itemconfig(t2, fill=col)
+                c.itemconfig(t1, outline=col)
+                c.itemconfig(outer, outline=col)
+                c.itemconfig(arrow, fill=col)
+                c.itemconfig(p_l, fill=col)
+                c.itemconfig(p_r, fill=col)
+                c.itemconfig(p_m, fill=col)
+                c.itemconfig(txt, fill=ink)
+                cur["last_col"] = col
+
+        t2, t1, outer, inner, arrow, spec, p_l, p_r, p_m, p_top, p_bot, txt = cur["items"]
+        pill_w = cur["pill_w"]
+        tx1 = x + 15 * s if (x + 15 * s + pill_w) < self._bounds.width - 10 * s else max(6 * s, x - pill_w - 8 * s)
+        ty1 = y + 17 * s if (y + 17 * s + pill_h) < self._bounds.height - 10 * s else max(6 * s, y - pill_h - 8 * s)
+
+        if moving:
+            c.coords(t2, cur["t2x"] - 2.6 * s, cur["t2y"] - 2.6 * s, cur["t2x"] + 2.6 * s, cur["t2y"] + 2.6 * s)
+            c.coords(t1, cur["t1x"] - 4.0 * s, cur["t1y"] - 4.0 * s, cur["t1x"] + 4.0 * s, cur["t1y"] + 4.0 * s)
+            c.itemconfig(t2, state="normal")
+            c.itemconfig(t1, state="normal")
+        else:
+            c.itemconfig(t2, state="hidden")
+            c.itemconfig(t1, state="hidden")
+
+        c.coords(outer, x - outer_r, y - outer_r, x + outer_r, y + outer_r)
+        c.coords(inner, x - inner_r, y - inner_r, x + inner_r, y + inner_r)
+        c.coords(arrow, *ptr_pts)
+        c.coords(spec, *spec_pts)
+        c.coords(p_l, tx1, ty1, tx1 + pill_h, ty1 + pill_h)
+        c.coords(p_r, tx1 + pill_w - pill_h, ty1, tx1 + pill_w, ty1 + pill_h)
+        c.coords(p_m, tx1 + rad, ty1, tx1 + pill_w - rad, ty1 + pill_h)
+        c.coords(p_top, tx1 + rad, ty1, tx1 + pill_w - rad, ty1)
+        c.coords(p_bot, tx1 + rad, ty1 + pill_h, tx1 + pill_w - rad, ty1 + pill_h)
+        c.coords(txt, tx1 + pad_x, ty1 + rad)
+
+    def _tick(self) -> None:
+        self._anim_id = None
+        if not self._cursors:
+            self._shown = False
+            self._win.withdraw()
+            return
+        self._phase = (self._phase + 0.22) % (2.0 * math.pi)
+        moving = False
+        for cur in list(self._cursors.values()):
+            cur["t2x"] += (cur["t1x"] - cur["t2x"]) * 0.45
+            cur["t2y"] += (cur["t1y"] - cur["t2y"]) * 0.45
+            cur["t1x"] += (cur["x"] - cur["t1x"]) * 0.55
+            cur["t1y"] += (cur["y"] - cur["t1y"]) * 0.55
+            dx = cur["tx"] - cur["x"]
+            dy = cur["ty"] - cur["y"]
+            if abs(dx) > 0.7 or abs(dy) > 0.7:
+                cur["x"] += dx * 0.28
+                cur["y"] += dy * 0.28
+                moving = True
+            else:
+                cur["x"], cur["y"] = cur["tx"], cur["ty"]
+            if cur["pulse"] > 0.02:
+                cur["pulse"] *= 0.86
+                moving = True
+            else:
+                cur["pulse"] = 0.0
+            self._draw_cursor(cur)
+        # Adaptive frame cadence: silky ~60 FPS while gliding/pulsing, relaxed ~20 FPS while idling.
+        self._anim_id = self._root.after(16 if moving else 48, self._tick)
+
+    def remove_cursor(self, agent_id: str) -> None:
+        def _rem() -> None:
+            cur = self._cursors.pop(agent_id, None)
+            if cur and cur["items"]:
+                for item in cur["items"]:
+                    try:
+                        self._canvas.delete(item)
+                    except Exception:
+                        pass
+            if not self._cursors:
+                if self._anim_id is not None:
+                    try:
+                        self._root.after_cancel(self._anim_id)
+                    except Exception:
+                        pass
+                    self._anim_id = None
+                self._shown = False
+                self._win.withdraw()
+
+        try:
+            self._root.after(0, _rem)
+        except Exception:
+            pass
+
+    def clear_all(self) -> None:
+        def _clr() -> None:
+            if self._anim_id is not None:
+                try:
+                    self._root.after_cancel(self._anim_id)
+                except Exception:
+                    pass
+                self._anim_id = None
+            self._cursors.clear()
+            self._canvas.delete("all")
+            self._shown = False
+            self._win.withdraw()
+
+        try:
+            self._root.after(0, _clr)
+        except Exception:
+            pass
+
+
 # Daylight pearl/porcelain palette (clean Windows 11 Light Mica feel — zero black surfaces)
 BG_MAIN = "#F7F8FA"
 BG_CARD = "#FFFFFF"

@@ -1,0 +1,152 @@
+{
+  "version": 1,
+  "description": "User-editable custom instructions that guide Skyfall to predict the RIGHT theme, layout, copy, and interactive logic for every website or app instead of generic AI templates.",
+  "global_rules": [
+    "Predict from the subject, audience, and job-to-be-done first — never pick a trend template before understanding what the site is for.",
+    "Match interactive logic strictly to the domain (never slap a generic Starter/Pro/Enterprise pricing widget onto a coffee shop, portfolio, or developer utility).",
+    "Use restrained, intentional color: 1 neutral background, 1 primary surface, 1 high-contrast ink, 1 muted text tone, and at most 1–2 disciplined accents.",
+    "Reserve monospace strictly for commands, code, hashes, and measured numbers — never set full prose paragraphs in monospace.",
+    "Write plain, concrete, human-sounding copy grounded in verified facts — never invent version numbers, certifications, benchmarks, or CPU architectures.",
+    "Keep borders crisp and hairlines subtle; avoid stacking glowing drop shadows, blur halos, and gradient text on every section.",
+    "Include prefers-reduced-motion support, semantic HTML landmarks, accessible contrast (>= 4.5:1 body text), and zero inline secrets."
+  ],
+  "anti_ai_slop_bans": [
+    "Unrequested dark-black canvas with glowing cyan/purple/pink neon halos",
+    "Gradient text clipped across entire hero headlines",
+    "Buzzwords: 'unrivaled', 'military-grade', 'elevate your', 'next-gen', 'revolutionize', 'supercharge', 'unlock the power', 'seamless synergy', 'cutting-edge', 'game-changer'",
+    "Generic invented brand names like 'Atelier North', 'Nexus AI', 'Aura Studio', or 'Vortex Labs'",
+    "Identical 4-card glassmorphism grid with pulsing dots on every unrelated website",
+    "External broken stock URLs or placeholder lorem ipsum text"
+  ],
+  "domain_profiles": {
+    "desktop_utility": {
+      "keywords": ["skyfall", "desktop ai", "windows", "cli", "developer tool", "extension", "ide", "utility", "automation", "shortcut", "app"],
+      "label": "Precision Desktop Utility / Developer Tool",
+      "theme_mood": "Crisp daylight matte paper or warm editorial off-white (calm, trustworthy engineering tool — like Linear Docs, Raycast, or classic industrial manuals). Avoid dark neon gamer aesthetics unless explicitly requested.",
+      "palette": {
+        "bg": "#F7F6F2",
+        "surface": "#FFFFFF",
+        "ink": "#161614",
+        "muted": "#57554E",
+        "accent": "#1D4ED8",
+        "accent2": "#0F766E",
+        "border": "rgba(22, 22, 20, 0.12)"
+      },
+      "fonts": { "display": "Space Grotesk", "body": "Inter" },
+      "layout_style": "Clean top rule nav, asymmetric editorial hero with a crisp product specification panel (not a glowing orb), hairline-divided measured metrics strip, numbered capability index, real interactive tool/mode inspector, plain one-line install strip, and grounded footer.",
+      "interactive_logic": "Working one-line command copy + domain-specific capability/mode inspector (tabs switching real technical details, latency numbers, and safety behavior — zero fake pricing tiers)."
+    },
+    "editorial_studio": {
+      "keywords": ["architect", "interior", "portfolio", "agency", "photography", "design studio", "brand", "editorial", "magazine", "gallery"],
+      "label": "Editorial Portfolio / Studio",
+      "theme_mood": "Warm museum paper, deep charcoal ink, generous breathing room, sharp Swiss typographic grid, zero neon, zero heavy shadows.",
+      "palette": {
+        "bg": "#F5F3EE",
+        "surface": "#FFFFFF",
+        "ink": "#141413",
+        "muted": "#5A5750",
+        "accent": "#141413",
+        "accent2": "#9A3412",
+        "border": "rgba(20, 20, 19, 0.14)"
+      },
+      "fonts": { "display": "Instrument Serif", "body": "Inter" },
+      "layout_style": "Minimal masthead, oversized editorial headline, wide ruled project/work index, disciplined 2-column narrative layout, and calm inquiry footer.",
+      "interactive_logic": "Category filter for selected work/case studies + detail preview drawer/panel updating project notes, year, and scope."
+    },
+    "commerce_hospitality": {
+      "keywords": ["coffee", "cafe", "bakery", "restaurant", "roast", "food", "pizza", "tea", "hotel", "shop", "store", "flower", "bookshop"],
+      "label": "Local Business / Hospitality / Commerce",
+      "theme_mood": "Warm tactile surface (cream, linen, espresso, terracotta, or sage depending on the product), inviting readable serif headings, honest warmth without techy gloss.",
+      "palette": {
+        "bg": "#FAF6F0",
+        "surface": "#FFFFFF",
+        "ink": "#211813",
+        "muted": "#6B5A50",
+        "accent": "#9A3412",
+        "accent2": "#3F6212",
+        "border": "rgba(33, 24, 19, 0.12)"
+      },
+      "fonts": { "display": "Fraunces", "body": "Inter" },
+      "layout_style": "Friendly uncluttered header, warm hero with menu/visit lead, tactile highlights grid, filterable menu/catalog showcase, hours & visit band, simple footer.",
+      "interactive_logic": "Filterable menu/catalog tabs (e.g. Drinks / Pastries / Beans) with real descriptions and prices plus an order/visit summary note."
+    },
+    "saas_b2b": {
+      "keywords": ["saas", "dashboard", "analytics", "crm", "fintech", "billing", "invoice", "startup", "b2b", "metrics", "workflow", "platform", "hr"],
+      "label": "SaaS Product / Business Tool",
+      "theme_mood": "Crisp white and cool slate canvas, disciplined single primary brand color, clear visual hierarchy, high-trust enterprise clarity.",
+      "palette": {
+        "bg": "#F8FAFC",
+        "surface": "#FFFFFF",
+        "ink": "#0F172A",
+        "muted": "#475569",
+        "accent": "#1E40AF",
+        "accent2": "#047857",
+        "border": "rgba(15, 23, 42, 0.10)"
+      },
+      "fonts": { "display": "Plus Jakarta Sans", "body": "Inter" },
+      "layout_style": "Structured nav, focused value-prop hero with UI table/summary diagram, concise KPI row, crisp feature grid, interactive workflow/estimator widget, clear CTA band.",
+      "interactive_logic": "Interactive plan/workflow estimator or tab comparison with instant totals and live status readout."
+    },
+    "learning_docs": {
+      "keywords": ["docs", "documentation", "guide", "course", "tutorial", "school", "university", "notes", "wiki", "reference", "learn", "education"],
+      "label": "Documentation / Learning / Reference",
+      "theme_mood": "High-contrast bookish paper layout optimized for long reading (1.65 line-height, calm accent links, zero distraction).",
+      "palette": {
+        "bg": "#FCFBF8",
+        "surface": "#FFFFFF",
+        "ink": "#18181B",
+        "muted": "#52525B",
+        "accent": "#0369A1",
+        "accent2": "#0F766E",
+        "border": "rgba(24, 24, 27, 0.12)"
+      },
+      "fonts": { "display": "Newsreader", "body": "Inter" },
+      "layout_style": "Clear header with section links, readable lead, structured lesson/module cards, tabbed code/example explorer, concise summary footer.",
+      "interactive_logic": "Interactive topic/module switcher showing key concepts, step snippets, and completion status."
+    },
+    "creative_launch": {
+      "keywords": ["music", "film", "cinema", "movie", "trailer", "avengers", "doomsday", "marvel", "sci-fi", "fantasy", "poster", "3d", "webgl", "threejs", "showcase", "game", "gaming", "podcast", "concert", "festival", "hardware", "synth", "audio", "video", "sport", "fitness"],
+      "label": "Creative / Media / 3D / Cinema Launch",
+      "theme_mood": "Bold intentional matte dark or high-contrast poster aesthetic driven strictly by the subject (for sci-fi/cinema/Doomsday: deep obsidian-emerald & burnished brass/gold; for music/hardware: charcoal + warm amber; NOT generic cyan/purple AI glow).",
+      "palette": {
+        "bg": "#0A0E0C",
+        "surface": "#111815",
+        "ink": "#F1EFE9",
+        "muted": "#9CA8A1",
+        "accent": "#22C55E",
+        "accent2": "#D4A843",
+        "border": "rgba(241, 239, 233, 0.14)"
+      },
+      "fonts": { "display": "Syne", "body": "Inter" },
+      "layout_style": "Poster-scale cinematic hero with a real interactive 3D <canvas> centerpiece (drag/hover orbit, depth particles, geometric rings), disciplined dark matte cards, domain-matched interactive dossier/edition switcher, and theatrical closing band.",
+      "interactive_logic": "Interactive dossier / character / scene / edition switcher updating real subject copy plus interactive 3D scene mode buttons (NO CLI install commands, NO software benchmarks)."
+    }
+  },
+  "user_overrides": [
+    "Default to warm, clean, light editorial/engineering surfaces unless the user explicitly asks for dark mode or neon.",
+    "Make Skyfall look like a serious, finely crafted desktop engineering tool — calm typography, crisp hairline borders, honest numbers, zero AI hype."
+  ],
+  "strict_instruction_following": [
+    "Never ignore explicit visual/interactive keywords in the user prompt (images, 3d model, cinematic, cursor effects, tilt, magnetic, gallery, lightbox, scroll motion, ecommerce, video, faq).",
+    "Never paste truncated raw aesthetic notes into visible eyebrow headings.",
+    "Never substitute a 4-line placeholder SVG or generic 4-box SaaS template when the user requested a cinematic, 3D, or image-rich website.",
+    "Keep HTML tab labels, descriptions, and JavaScript mode data 100% synced and domain-accurate."
+  ],
+  "web_skill_keywords": {
+    "registry_module": "skyfall/web_skills.py",
+    "skills": [
+      "images",
+      "three_d",
+      "cinematic",
+      "cursor_fx",
+      "scroll_motion",
+      "gallery_lightbox",
+      "typography_editorial",
+      "bento_glass",
+      "ecommerce_menu",
+      "audio_media",
+      "forms_utility",
+      "a11y_seo_perf"
+    ]
+  }
+}
