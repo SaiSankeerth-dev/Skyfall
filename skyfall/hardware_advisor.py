@@ -116,7 +116,7 @@ def recommend_models(hw: dict[str, Any] | None = None) -> dict[str, Any]:
         reason = "Under 8 GB RAM — skip local Ollama models and stay on cloud Gemini Live."
 
     gemini_live = "gemini-3.8-live"
-    gemini_planner = "gemini-2.5-flash"
+    gemini_planner = "gemini-3.5-flash-lite"
     pull_cmd = f"ollama pull {ollama}" if not ollama.startswith("none") else ""
     return {
         "ok": True,
