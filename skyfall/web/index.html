@@ -108,6 +108,22 @@
     border-radius: 14px;
     width: max-content;
   }
+  #panel-view.confirm-open {
+    justify-content: flex-start;
+    width: 100%;
+    height: 100%;
+    padding: 5px 8px;
+    gap: 5px;
+    background: rgba(255, 255, 255, 0.98);
+  }
+  #panel-view.confirm-open .topbar {
+    width: 100%;
+    justify-content: flex-start;
+  }
+  #panel-view.confirm-open .drag-handle {
+    flex: 1 1 auto;
+    min-width: 0;
+  }
   #panel-view.drawer-open {
     justify-content: flex-start;
     width: 100%;
@@ -533,7 +549,9 @@
 
       <div class="tabs">
         <button class="tab-btn active" data-tab="guide">Guide</button>
+        <button class="tab-btn" data-tab="today">Today</button>
         <button class="tab-btn" data-tab="activity">Activity</button>
+        <button class="tab-btn" data-tab="agents" id="tab-agents-btn">Agents</button>
         <button class="tab-btn" data-tab="memory">Memory</button>
         <button class="tab-btn" data-tab="graph">Graph</button>
         <button class="tab-btn" data-tab="macros">Flows</button>
@@ -600,6 +618,30 @@
         </div>
       </div>
 
+      <div id="pane-today" class="tab-pane">
+        <div class="card" style="display:flex; flex-direction:column; gap:6px;">
+          <div class="row-inline">
+            <input id="task-inp" class="field" placeholder="Add task (e.g. Finish lab report)..." />
+            <input id="task-due" class="field" placeholder="Due (e.g. today 5pm)" style="max-width:130px;" />
+            <select id="task-prio" class="model-pick" style="padding:5px 20px 5px 7px; font-size:11px;">
+              <option value="high">High</option>
+              <option value="medium" selected>Medium</option>
+              <option value="low">Low</option>
+            </select>
+            <input id="task-dur" class="field" type="number" min="5" max="480" value="30" style="max-width:56px;" title="Minutes" />
+            <button id="task-add" class="btn sm primary">Add</button>
+          </div>
+          <div class="row-inline" style="justify-content:space-between;">
+            <span id="plan-brief" class="sub-text">Per-Windows-user local DB · auto-reminders within 24h</span>
+            <button id="plan-day-btn" class="btn sm accent-soft">Plan My Day</button>
+          </div>
+        </div>
+        <div class="card" style="flex:1; display:flex; flex-direction:column; gap:6px; min-height:110px;">
+          <div id="plan-blocks" style="display:flex; flex-direction:column; gap:3px;"></div>
+          <div id="today-list" style="display:flex; flex-direction:column; gap:4px; overflow-y:auto;"></div>
+        </div>
+      </div>
+
       <div id="pane-activity" class="tab-pane">
         <div class="chip-row" id="quick-row"></div>
         <div class="card" style="padding:7px 9px; display:flex; flex-direction:column; gap:6px;">
@@ -616,6 +658,21 @@
         <div class="card" style="flex:1; display:flex; flex-direction:column; min-height:110px;">
           <div id="feed" class="feed"></div>
         </div>
+      </div>
+
+      <div id="pane-agents" class="tab-pane">
+        <div class="row-inline">
+          <input id="swarm-goal" class="field" placeholder="Task for parallel agents (e.g. scan Downloads, inspect windows, check schedule)..." />
+          <button id="swarm-launch" class="btn sm primary">Launch</button>
+          <button id="swarm-site" class="btn sm accent-soft">Build Site</button>
+          <button id="swarm-demo" class="btn sm">Live Demo</button>
+          <button id="swarm-open-site" class="btn sm">Site</button>
+          <button id="swarm-report" class="btn sm">Report</button>
+          <button id="swarm-stop" class="btn sm stop">Stop All</button>
+        </div>
+        <div id="swarm-agents-list" class="card" style="display:flex; flex-direction:column; gap:5px; max-height:175px; overflow-y:auto;"></div>
+        <div class="chip-label" style="padding:1px 2px 0;">Shared Board (redacted)</div>
+        <div id="swarm-board" class="card feed" style="flex:1; min-height:70px; overflow-y:auto;"></div>
       </div>
 
       <div id="pane-memory" class="tab-pane">
@@ -667,6 +724,10 @@
           <button id="enroll-btn" class="btn sm">Enroll Voice</button>
           <button id="profile-btn" class="btn sm accent-soft">Mode: Balanced</button>
           <button id="dryrun-btn" class="btn sm">Dry-Run: Off</button>
+          <button id="shield-btn" class="btn sm good">Shield: On</button>
+          <button id="captions-btn" class="btn sm good">Captions: On</button>
+          <button id="capture-btn" class="btn sm good">Captures: Shown</button>
+          <button id="watch-btn" class="btn sm">Watch: 0</button>
           <button id="undo-btn" class="btn sm">Undo (0)</button>
           <button id="export-btn" class="btn sm">Export Log</button>
           <button id="auto-btn" class="btn sm">Startup: Off</button>
@@ -765,13 +826,18 @@
     micBtn.className = st.muted ? 'btn warn' : 'btn';
 
     const cBar = document.getElementById('confirm-bar');
+    const panelEl = document.getElementById('panel-view');
+    const hadConfirm = panelEl.classList.contains('confirm-open');
     if (st.pending_confirm) {
       curConfirmId = st.pending_confirm.id || '';
       cBar.classList.add('show');
+      if (!drawerOpen) panelEl.classList.add('confirm-open');
       document.getElementById('confirm-txt').textContent = `${st.pending_confirm.action}: ${st.pending_confirm.reason}`;
     } else {
       curConfirmId = '';
       cBar.classList.remove('show');
+      panelEl.classList.remove('confirm-open');
+      if (hadConfirm && !drawerOpen) setTimeout(fitCompactPanel, 140);
     }
 
     const toast = document.getElementById('toast');
@@ -846,6 +912,40 @@
     const dBtn = document.getElementById('dryrun-btn');
     dBtn.textContent = st.dry_run ? 'Dry-Run: On' : 'Dry-Run: Off';
     dBtn.className = st.dry_run ? 'btn sm warn' : 'btn sm';
+    const shBtn = document.getElementById('shield-btn');
+    if (shBtn) {
+      const nb = st.shield_blocked || 0;
+      shBtn.textContent = st.privacy_shield ? (nb ? `Shield: On (${nb})` : 'Shield: On') : 'Shield: Off';
+      shBtn.className = st.privacy_shield ? (nb ? 'btn sm warn' : 'btn sm good') : 'btn sm';
+      if (st.shield_reason) shBtn.title = st.shield_reason;
+    }
+    const cpBtn = document.getElementById('captions-btn');
+    if (cpBtn) {
+      cpBtn.textContent = st.live_captions === false ? 'Captions: Off' : 'Captions: On';
+      cpBtn.className = st.live_captions === false ? 'btn sm' : 'btn sm good';
+    }
+    const scBtn = document.getElementById('capture-btn');
+    if (scBtn) {
+      const shown = st.allow_screen_capture !== false;
+      scBtn.textContent = shown ? 'Captures: Shown' : 'Captures: Hidden';
+      scBtn.className = shown ? 'btn sm good' : 'btn sm';
+      scBtn.title = shown ? 'Visible in screenshots & recordings (click to hide)' : 'Hidden from screenshots & screen shares (click to show)';
+    }
+    const wtBtn = document.getElementById('watch-btn');
+    if (wtBtn) {
+      const wc = st.watcher_count || 0;
+      wtBtn.textContent = `Watch: ${wc}`;
+      wtBtn.className = wc ? 'btn sm accent-soft' : 'btn sm';
+      wtBtn.title = wc ? 'Click to cancel active zero-token screen watchers' : 'No active screen watchers';
+    }
+    const agBtn = document.getElementById('tab-agents-btn');
+    if (agBtn) {
+      const sw = st.swarm_active || 0;
+      agBtn.textContent = sw ? `Agents (${sw})` : 'Agents';
+    }
+    if (drawerOpen && activeTab === 'agents') {
+      refreshSwarm();
+    }
     document.getElementById('undo-btn').textContent = `Undo (${st.undo_count || 0})`;
     // Guide & friendly status updates
     const gk = document.getElementById('g-key-sub');
@@ -903,6 +1003,36 @@
     if (api()) await api().run_builtin(id);
     poll();
   }
+
+  async function refreshSwarm() {
+    if (!api() || !api().get_swarm_status) return;
+    const res = await api().get_swarm_status();
+    const listBox = document.getElementById('swarm-agents-list');
+    const boardBox = document.getElementById('swarm-board');
+    if (!listBox || !boardBox) return;
+    const agents = (res && res.agents) || [];
+    listBox.innerHTML = agents.length ? agents.map(a => {
+      const col = esc(a.color || '#0f62fe');
+      return `<div class="list-item" style="padding:4px 0;"><div class="list-meta"><div class="list-title" style="display:flex;align-items:center;gap:6px;"><span style="width:8px;height:8px;border-radius:50%;background:${col};display:inline-block;"></span>${esc(a.label)} <span class="sub-text">${Math.round(a.elapsed_ms || 0)}ms</span></div><div class="list-sub">${esc(a.step || a.task)}</div></div><span class="pill-dot" style="color:${col};background:rgba(15,23,42,0.04);">${esc(a.status)}</span></div>`;
+    }).join('') : '<div class="empty">No agents launched yet. Click <b>Live Demo</b> to run 4 real parallel agents with floating cursors.</div>';
+    const board = (res && res.board) || [];
+    boardBox.innerHTML = board.length ? board.slice().reverse().map(b =>
+      `<div class="feed-item"><span class="feed-spk">${esc(b.sender)}</span><span class="feed-txt">${esc(b.text)}</span></div>`
+    ).join('') : '<div class="empty">Shared agent board messages appear here.</div>';
+  }
+
+  async function refreshToday() {
+    if (!api() || !api().list_daily_tasks) return;
+    const res = await api().list_daily_tasks('todo');
+    const box = document.getElementById('today-list');
+    if (!box) return;
+    const rows = (res && res.tasks) || [];
+    box.innerHTML = rows.length ? rows.map(t =>
+      `<div class="list-item"><div class="list-meta"><div class="list-title">${esc(t.title)} <span class="sub-text">[${esc(t.priority)} · ${esc(t.duration_min)}m]</span></div><div class="list-sub">${esc(t.due_iso || 'No due time')}${t.reminder_id ? ' · Reminder armed' : ''}</div></div><div class="row-inline"><button class="btn sm" data-done-task="${esc(t.id)}">Done</button><button class="btn sm ghost" data-del-task="${esc(t.id)}">×</button></div></div>`
+    ).join('') : '<div class="empty">No open tasks. Add one above or ask Skyfall by voice.</div>';
+  }
+  async function doneTask(id) { await api().complete_daily_task(id); refreshToday(); }
+  async function delTask(id) { await api().delete_daily_task(id); refreshToday(); }
 
   async function refreshMemory() {
     const q = document.getElementById('mem-q').value.trim();
@@ -1014,6 +1144,9 @@
     if ('quick' in btn.dataset) { runQuick(btn.dataset.quick); return; }
     if ('builtin' in btn.dataset) { doBuiltin(btn.dataset.builtin); return; }
     if ('delMem' in btn.dataset) { delMem(btn.dataset.delMem); return; }
+    if ('doneTask' in btn.dataset) { doneTask(btn.dataset.doneTask); return; }
+    if ('delTask' in btn.dataset) { delTask(btn.dataset.delTask); return; }
+    if ('seedToday' in btn.dataset) { seedSampleTasks(); return; }
     if ('runMacro' in btn.dataset) { runMacro(btn.dataset.runMacro); return; }
     if ('delMacro' in btn.dataset) { delMacro(btn.dataset.delMacro); return; }
     if ('runWf' in btn.dataset) { runWf(btn.dataset.runWf); return; }
@@ -1027,6 +1160,8 @@
     await api().set_drawer(drawerOpen);
     if (drawerOpen) {
       if (activeTab === 'guide') loadHwAdvice();
+      if (activeTab === 'today') refreshToday();
+      if (activeTab === 'agents') refreshSwarm();
       if (activeTab === 'memory') refreshMemory();
       if (activeTab === 'graph') refreshGraph();
       if (activeTab === 'macros') refreshMacros();
@@ -1040,6 +1175,8 @@
       activeTab = btn.dataset.tab;
       document.querySelectorAll('.tab-btn').forEach(b => b.classList.toggle('active', b === btn));
       document.querySelectorAll('.tab-pane').forEach(p => p.classList.toggle('active', p.id === `pane-${activeTab}`));
+      if (activeTab === 'today') refreshToday();
+      if (activeTab === 'agents') refreshSwarm();
       if (activeTab === 'memory') refreshMemory();
       if (activeTab === 'graph') refreshGraph();
       if (activeTab === 'macros') refreshMacros();
@@ -1049,7 +1186,100 @@
   });
 
   document.getElementById('mem-search').onclick = refreshMemory;
+  document.getElementById('task-add').onclick = async () => {
+    const ti = document.getElementById('task-inp').value.trim();
+    if (!ti) return;
+    const due = document.getElementById('task-due').value.trim();
+    const prio = document.getElementById('task-prio').value;
+    const dur = parseInt(document.getElementById('task-dur').value || '30', 10) || 30;
+    const res = await api().add_daily_task(ti, due, prio, dur);
+    if (res && res.ok) {
+      document.getElementById('task-inp').value = '';
+      document.getElementById('task-due').value = '';
+      refreshToday();
+    }
+  };
+  async function renderPlanDay() {
+    if (!api() || !api().run_plan_day) return;
+    const br = document.getElementById('plan-brief');
+    const pb = document.getElementById('plan-blocks');
+    if (br) br.textContent = 'Building schedule from local tasks, calendar, and signals...';
+    let res = null;
+    try { res = await api().run_plan_day('09:00', '18:00'); } catch (e) { res = { ok: false, error: String(e) }; }
+    if (!res || !res.ok) {
+      if (br) br.textContent = `Plan error: ${(res && res.error) || 'unknown error'}`;
+      return;
+    }
+    if (br && res.briefing) br.textContent = res.briefing;
+    if (!pb) return;
+    const parts = [];
+    const blocks = Array.isArray(res.blocks) ? res.blocks : [];
+    if (blocks.length) {
+      blocks.forEach(b => {
+        parts.push(`<div class="feed-item"><span class="feed-spk">${esc(b.start)}–${esc(b.end)}</span><span class="feed-txt">${esc(b.kind === 'event' ? '[Cal] ' : `[${b.priority}] `)}${esc(b.title)}</span></div>`);
+      });
+    } else {
+      parts.push(`<div class="list-item"><div class="list-meta"><div class="list-title">Nothing scheduled yet for ${esc(res.date || 'today')}</div><div class="list-sub">Add a task above (e.g. "Review PR", due "today 5pm") or try a sample day plan.</div></div><button class="btn sm accent-soft" data-seed-today="1">Add 3 Starter Tasks</button></div>`);
+    }
+    const ov = Array.isArray(res.overflow) ? res.overflow : [];
+    ov.forEach(o => {
+      parts.push(`<div class="feed-item"><span class="feed-spk">Overflow</span><span class="feed-txt">${esc(o.title)} (${esc(o.duration_min)}m)</span></div>`);
+    });
+    const sig = res.signals || {};
+    if (Array.isArray(sig.email_action_items) && sig.email_action_items.length) {
+      sig.email_action_items.forEach(m => {
+        parts.push(`<div class="feed-item"><span class="feed-spk">Gmail</span><span class="feed-txt">${esc(m)}</span></div>`);
+      });
+    } else if (!sig.gmail_configured) {
+      parts.push(`<div class="feed-item"><span class="feed-spk">Gmail</span><span class="feed-txt">Optional: add a Google App Password in email_config.json (or open Gmail tab) to include email items.</span></div>`);
+    }
+    if (Array.isArray(sig.recent_downloads) && sig.recent_downloads.length) {
+      parts.push(`<div class="feed-item"><span class="feed-spk">Downloads</span><span class="feed-txt">${esc(sig.recent_downloads.join(', '))}</span></div>`);
+    }
+    if (sig.active_reminders) {
+      parts.push(`<div class="feed-item"><span class="feed-spk">Timers</span><span class="feed-txt">${esc(sig.active_reminders)} active reminder(s) armed</span></div>`);
+    }
+    pb.innerHTML = parts.join('');
+  }
+  async function seedSampleTasks() {
+    await api().add_daily_task('Check inbox & urgent replies', 'in 1 hour', 'high', 20);
+    await api().add_daily_task('Deep focus block on main project', 'in 2 hours', 'high', 60);
+    await api().add_daily_task('Review Downloads & wrap up tomorrow plan', 'today 17:30', 'medium', 20);
+    await refreshToday();
+    await renderPlanDay();
+  }
+  document.getElementById('plan-day-btn').onclick = renderPlanDay;
   document.getElementById('kg-search').onclick = refreshGraph;
+  document.getElementById('swarm-launch').onclick = async () => {
+    const inp = document.getElementById('swarm-goal');
+    await api().spawn_swarm(inp.value.trim());
+    inp.value = '';
+    refreshSwarm();
+    poll();
+  };
+  document.getElementById('swarm-demo').onclick = async () => {
+    await api().run_swarm_demo();
+    refreshSwarm();
+    poll();
+  };
+  document.getElementById('swarm-stop').onclick = async () => {
+    await api().stop_swarm();
+    refreshSwarm();
+    poll();
+  };
+  document.getElementById('swarm-report').onclick = async () => {
+    await api().open_swarm_report();
+  };
+  document.getElementById('swarm-site').onclick = async () => {
+    const inp = document.getElementById('swarm-goal');
+    await api().build_site_swarm(inp.value.trim());
+    inp.value = '';
+    refreshSwarm();
+    poll();
+  };
+  document.getElementById('swarm-open-site').onclick = async () => {
+    await api().open_last_site();
+  };
   document.getElementById('act-add').onclick = async () => {
     const lbl = document.getElementById('act-label').value.trim();
     const ch = document.getElementById('act-chord').value.trim();
@@ -1087,6 +1317,10 @@
   document.getElementById('auto-btn').onclick = async () => { await api().toggle_autostart(); poll(); };
   document.getElementById('mon-btn').onclick = async () => { await api().cycle_monitor(); poll(); };
   document.getElementById('dryrun-btn').onclick = async () => { await api().toggle_dry_run(); poll(); };
+  document.getElementById('shield-btn').onclick = async () => { await api().toggle_privacy_shield(); poll(); };
+  document.getElementById('captions-btn').onclick = async () => { await api().toggle_live_captions(); poll(); };
+  document.getElementById('capture-btn').onclick = async () => { await api().toggle_screen_capture(); poll(); };
+  document.getElementById('watch-btn').onclick = async () => { await api().cancel_watchers(); poll(); };
   document.getElementById('undo-btn').onclick = async () => { await api().undo_last(); poll(); };
   document.getElementById('export-btn').onclick = async () => { await api().export_timeline(); poll(); };
   document.getElementById('macro-save-session').onclick = async () => {

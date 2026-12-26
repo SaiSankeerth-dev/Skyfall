@@ -45,6 +45,7 @@ from .wakeword import WakeWordListener, enroll_voice_from_mic
 HTML_PATH = Path(__file__).resolve().parent / "web" / "index.html"
 
 
+WDA_NONE = 0x00000000
 WDA_EXCLUDEFROMCAPTURE = 0x00000011
 GWL_EXSTYLE = -20
 WS_EX_TOOLWINDOW = 0x00000080
@@ -69,13 +70,13 @@ def _hide_from_alt_tab(hwnd: int) -> None:
         pass
 
 
-def _exclude_from_capture(hwnd: int) -> bool:
-    """Make Skyfall invisible to Zoom, Meet, Teams, Discord, and screen-share capture (Win10/11)."""
+def _exclude_from_capture(hwnd: int, exclude: bool = False) -> bool:
+    """Apply display affinity: WDA_NONE (visible in screenshots/recordings) or WDA_EXCLUDEFROMCAPTURE."""
     try:
         u32 = ctypes.windll.user32
         u32.SetWindowDisplayAffinity.argtypes = [ctypes.c_void_p, ctypes.c_uint]
         u32.SetWindowDisplayAffinity.restype = ctypes.c_bool
-        return bool(u32.SetWindowDisplayAffinity(hwnd, WDA_EXCLUDEFROMCAPTURE))
+        return bool(u32.SetWindowDisplayAffinity(hwnd, WDA_EXCLUDEFROMCAPTURE if exclude else WDA_NONE))
     except Exception:
         return False
 
@@ -95,9 +96,10 @@ def _detect_meeting_window(windows: list[dict[str, Any]]) -> str:
 class _FloatingCircleOrb:
     """Tiny pure-circle 40dp frosted-pearl floating Orb (zero D3D rectangle, zero shadow box)."""
 
-    def __init__(self, get_visual_state: Any, on_click: Any) -> None:
+    def __init__(self, get_visual_state: Any, on_click: Any, *, exclude_from_capture: bool = False) -> None:
         self._get_state = get_visual_state
         self._on_click = on_click
+        self._exclude_from_capture = bool(exclude_from_capture)
         self._ready = threading.Event()
         self._root = None
         self._hwnd = None
@@ -145,7 +147,7 @@ class _FloatingCircleOrb:
         if rgn:
             u32.SetWindowRgn(hwnd, rgn, True)
         _hide_from_alt_tab(hwnd)
-        _exclude_from_capture(hwnd)
+        _exclude_from_capture(hwnd, self._exclude_from_capture)
 
         drag = {"ox": 0, "oy": 0, "moved": False}
 
@@ -184,15 +186,66 @@ class _FloatingCircleOrb:
 
         root.withdraw()
         try:
-            from .overlay import AnnotationOverlay, CursorRingOverlay
+            from .overlay import AnnotationOverlay, CursorRingOverlay, SwarmCursorOverlay
             self._cursor_overlay = CursorRingOverlay(root)
             self._annotation_overlay = AnnotationOverlay(root)
+            self._swarm_overlay = SwarmCursorOverlay(root, exclude_from_capture=self._exclude_from_capture)
+            self._caption_overlay = _LiveCaptionOverlay(root, scale, exclude_from_capture=self._exclude_from_capture)
         except Exception:
             self._cursor_overlay = None
             self._annotation_overlay = None
+            self._swarm_overlay = None
+            self._caption_overlay = None
         self._ready.set()
         _anim()
         root.mainloop()
+
+    def move_swarm_cursor(self, agent_id: str, label: str, color: str, x_norm: float, y_norm: float, note: str = "") -> None:
+        if getattr(self, "_swarm_overlay", None) is not None:
+            try:
+                self._swarm_overlay.move_cursor(agent_id, label, color, x_norm, y_norm, note)
+            except Exception:
+                pass
+
+    def remove_swarm_cursor(self, agent_id: str) -> None:
+        if getattr(self, "_swarm_overlay", None) is not None:
+            try:
+                self._swarm_overlay.remove_cursor(agent_id)
+            except Exception:
+                pass
+
+    def clear_swarm_cursors(self) -> None:
+        if getattr(self, "_swarm_overlay", None) is not None:
+            try:
+                self._swarm_overlay.clear_all()
+            except Exception:
+                pass
+
+    def show_caption(self, speaker: str, text: str, is_final: bool = True) -> None:
+        if getattr(self, "_caption_overlay", None) is not None:
+            try:
+                self._caption_overlay.show(speaker, text, is_final)
+            except Exception:
+                pass
+
+    def set_capture_visible(self, visible: bool) -> None:
+        exclude = not bool(visible)
+        self._exclude_from_capture = exclude
+        if self._hwnd:
+            _exclude_from_capture(self._hwnd, exclude)
+        cap_ov = getattr(self, "_caption_overlay", None)
+        if cap_ov is not None and getattr(cap_ov, "_hwnd", None):
+            _exclude_from_capture(cap_ov._hwnd, exclude)
+        sw_ov = getattr(self, "_swarm_overlay", None)
+        if sw_ov is not None and hasattr(sw_ov, "set_exclude_from_capture"):
+            sw_ov.set_exclude_from_capture(exclude)
+
+    def clear_caption(self) -> None:
+        if getattr(self, "_caption_overlay", None) is not None:
+            try:
+                self._caption_overlay.clear()
+            except Exception:
+                pass
 
     def glide_to(self, x: int, y: int, label: str = "") -> None:
         if self._cursor_overlay is not None:
@@ -252,8 +305,142 @@ class _FloatingCircleOrb:
                 pass
 
 
+class _LiveCaptionOverlay:
+    """Click-through frosted bottom-center live subtitle pill (hidden from Alt+Tab & screen shares)."""
+
+    _COLORS = {
+        "you": ("#10B981", "You"),
+        "skyfall": ("#0F62FE", "Skyfall"),
+        "reminder": ("#D97706", "Reminder"),
+        "watcher": ("#0EA5E9", "Watcher"),
+        "revoked": ("#DC2626", "Stopped"),
+    }
+
+    def __init__(self, root: Any, scale: float, *, exclude_from_capture: bool = False) -> None:
+        import tkinter as tk
+        from ctypes import wintypes
+
+        self._root = root
+        self._tk = tk
+        self._scale = scale
+        self._hide_id = None
+        self._win = tk.Toplevel(root)
+        self._win.title("Skyfall Captions")
+        self._win.overrideredirect(True)
+        self._win.attributes("-topmost", True)
+        self._win.attributes("-alpha", 0.94)
+        self._win.configure(bg="#F8FAFC")
+        self._pad_x = round(14 * scale)
+        self._pad_y = round(9 * scale)
+        self._max_w = round(min(720 * scale, max(360, root.winfo_screenwidth() * 0.72)))
+        self._frame = tk.Frame(self._win, bg="#F8FAFC", highlightbackground="#CBD5E1", highlightthickness=1)
+        self._frame.pack(fill="both", expand=True)
+        self._dot = tk.Canvas(self._frame, width=round(10 * scale), height=round(10 * scale), bg="#F8FAFC", highlightthickness=0)
+        self._dot_oval = self._dot.create_oval(1, 1, round(9 * scale), round(9 * scale), fill="#0F62FE", outline="")
+        self._dot.pack(side="left", padx=(self._pad_x, round(6 * scale)), pady=self._pad_y)
+        self._speaker_lbl = tk.Label(
+            self._frame, text="Skyfall", bg="#F8FAFC", fg="#0F62FE", font=("Segoe UI Semibold", 10)
+        )
+        self._speaker_lbl.pack(side="left", padx=(0, round(8 * scale)), pady=self._pad_y)
+        self._text_lbl = tk.Label(
+            self._frame,
+            text="",
+            bg="#F8FAFC",
+            fg="#0F172A",
+            font=("Segoe UI", 10),
+            justify="left",
+            wraplength=max(220, self._max_w - round(130 * scale)),
+        )
+        self._text_lbl.pack(side="left", padx=(0, self._pad_x), pady=self._pad_y)
+        self._win.update_idletasks()
+        self._hwnd = ctypes.windll.user32.GetParent(self._win.winfo_id()) or self._win.winfo_id()
+        _hide_from_alt_tab(self._hwnd)
+        _exclude_from_capture(self._hwnd, exclude_from_capture)
+        try:
+            from .overlay import _make_click_through
+            _make_click_through(self._win)
+        except Exception:
+            pass
+        self._win.withdraw()
+
+    def show(self, speaker: str, text: str, is_final: bool = True) -> None:
+        clean = " ".join(str(text or "").split())
+        if not clean:
+            return
+        if len(clean) > 170:
+            clean = "..." + clean[-167:].lstrip()
+        key = str(speaker or "skyfall").strip().lower()
+        color, label = self._COLORS.get(key, ("#0F62FE", str(speaker or "Skyfall")[:12]))
+        # Auto-hide after Skyfall finishes speaking (slightly longer while streaming/listening).
+        hold_ms = 2600 if (is_final and key == "skyfall") else (4200 if not is_final else 3200)
+
+        def _render() -> None:
+            from ctypes import wintypes
+            if self._hide_id is not None:
+                try:
+                    self._root.after_cancel(self._hide_id)
+                except Exception:
+                    pass
+                self._hide_id = None
+            self._dot.itemconfig(self._dot_oval, fill=color)
+            self._speaker_lbl.config(text=label, fg=color)
+            self._text_lbl.config(text=clean)
+            self._win.update_idletasks()
+            w = min(self._max_w, max(round(160 * self._scale), self._win.winfo_reqwidth()))
+            h = max(round(36 * self._scale), self._win.winfo_reqheight())
+            sw = self._root.winfo_screenwidth()
+            sh = self._root.winfo_screenheight()
+            x = (sw - w) // 2
+            y = max(round(20 * self._scale), sh - h - round(66 * self._scale))
+            self._win.geometry(f"{w}x{h}+{x}+{y}")
+            try:
+                gdi32 = ctypes.windll.gdi32
+                gdi32.CreateRoundRectRgn.restype = wintypes.HRGN
+                gdi32.CreateRoundRectRgn.argtypes = [ctypes.c_int] * 6
+                ctypes.windll.user32.SetWindowRgn.argtypes = [wintypes.HWND, wintypes.HRGN, wintypes.BOOL]
+                rad = round(18 * self._scale)
+                rgn = gdi32.CreateRoundRectRgn(0, 0, w + 1, h + 1, rad, rad)
+                if rgn:
+                    ctypes.windll.user32.SetWindowRgn(self._hwnd, rgn, True)
+            except Exception:
+                pass
+            self._win.deiconify()
+            try:
+                from .overlay import _make_click_through
+                _make_click_through(self._win)
+            except Exception:
+                pass
+            self._win.lift()
+            self._hide_id = self._root.after(hold_ms, self._win.withdraw)
+
+        try:
+            self._root.after(0, _render)
+        except Exception:
+            pass
+
+    def clear(self) -> None:
+        def _clr() -> None:
+            if self._hide_id is not None:
+                try:
+                    self._root.after_cancel(self._hide_id)
+                except Exception:
+                    pass
+                self._hide_id = None
+            self._win.withdraw()
+
+        try:
+            self._root.after(0, _clr)
+        except Exception:
+            pass
+
+
 def _apply_window_shape(
-    title: str = "Skyfall", mode: str = "panel", drawer_open: bool = False, keep_pos: bool = False
+    title: str = "Skyfall",
+    mode: str = "panel",
+    drawer_open: bool = False,
+    keep_pos: bool = False,
+    confirm_open: bool = False,
+    exclude_from_capture: bool = False,
 ) -> None:
     """Position (or preserve dragged position), compact-size, round, and apply subtle translucency."""
     try:
@@ -273,8 +460,15 @@ def _apply_window_shape(
         HWND_TOPMOST = ctypes.c_void_p(-1)
         SWP_SHOWWINDOW = 0x0040
         SWP_NOACTIVATE = 0x0010
-        w = min(round(760 * scale) if drawer_open else round(580 * scale), sw - 32)
-        h = min(round(480 * scale) if drawer_open else round(43 * scale), sh - 60)
+        if drawer_open:
+            w = min(round(760 * scale), sw - 32)
+            h = min(round(480 * scale), sh - 60)
+        elif confirm_open:
+            w = min(round(596 * scale), sw - 32)
+            h = min(round(92 * scale), sh - 60)
+        else:
+            w = min(round(580 * scale), sw - 32)
+            h = min(round(43 * scale), sh - 60)
         if keep_pos:
             r = wintypes.RECT()
             u32.GetWindowRect(hwnd, ctypes.byref(r))
@@ -294,10 +488,10 @@ def _apply_window_shape(
         ex = u32.GetWindowLongW(hwnd, GWL_EXSTYLE)
         u32.SetWindowLongW(hwnd, GWL_EXSTYLE, (ex | WS_EX_LAYERED | WS_EX_TOOLWINDOW) & ~WS_EX_APPWINDOW)
         u32.SetWindowPos(hwnd, 0, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED)
-        # Collapsed pill: brighter crisp frosted glass (236); expanded drawer: solid crisp white-frost (255).
-        alpha = 255 if drawer_open else 236
+        # Collapsed pill: brighter crisp frosted glass (236); confirm bar / expanded drawer: solid white-frost (255).
+        alpha = 255 if (drawer_open or confirm_open) else 236
         u32.SetLayeredWindowAttributes(hwnd, 0, alpha, LWA_ALPHA)
-        _exclude_from_capture(hwnd)
+        _exclude_from_capture(hwnd, exclude_from_capture)
     except Exception:
         pass
 
@@ -340,6 +534,7 @@ class SkyfallWebApp:
         self._confirm_queue: list[tuple[str, str, str, threading.Event, dict[str, bool]]] = []
         self._confirm_lock = threading.Lock()
         self._confirm_seq = 0
+        self._pre_confirm_mode: str | None = None
         self._muted = False
         self._worker_thread: threading.Thread | None = None
         self._session_started_at: float | None = None
@@ -363,6 +558,9 @@ class SkyfallWebApp:
 
         self.task_rules = TaskRuleEngine()
         self.guard = SafetyGuard(confirm_callback=self._confirm_sync, task_rules=self.task_rules)
+        self._live_captions_enabled = bool(self.guard.rules.get("live_captions_enabled", True))
+        self._allow_screen_capture = bool(self.guard.rules.get("allow_screen_capture", True))
+        self._orb_win.set_capture_visible(self._allow_screen_capture)
         self.companion = CompanionBridge(guard=self.guard)
         self.companion.start()
         self.browser = BrowserCDPClient(guard=self.guard)
@@ -380,6 +578,9 @@ class SkyfallWebApp:
                 on_highlight=self._orb_win.highlight,
                 on_clear_highlights=self._orb_win.clear_highlights,
                 on_caption=self._on_caption,
+                on_before_action=self._on_before_action,
+                on_swarm_cursor_move=self._orb_win.move_swarm_cursor,
+                on_swarm_cursor_clear=self._orb_win.remove_swarm_cursor,
             ),
             task_rules=self.task_rules,
             companion=self.companion,
@@ -394,6 +595,8 @@ class SkyfallWebApp:
         self.agent.kg.seed_builtin_edges()
         self.scheduler.start()
         self.agent.focus_tracker.start()
+        # Pre-warm DXGI Desktop Duplication in background so first Start frame avoids ~800ms cold init.
+        threading.Thread(target=self.agent.frame_tracker._get_dxgi, daemon=True).start()
         self.tray = SkyfallTrayIcon(
             on_open_panel=lambda: self.set_mode("panel"),
             on_orb=lambda: self.set_mode("orb"),
@@ -459,7 +662,7 @@ class SkyfallWebApp:
                     hwnd = self._orb_win._hwnd if self._mode == "orb" else u32.FindWindowW(None, "Skyfall")
                     if hwnd:
                         _hide_from_alt_tab(hwnd)
-                        _exclude_from_capture(hwnd)
+                        _exclude_from_capture(hwnd, not self._allow_screen_capture)
                         u32.SetWindowPos(hwnd, HWND_TOPMOST, 0, 0, 0, 0, flags)
             except Exception:
                 pass
@@ -512,6 +715,12 @@ class SkyfallWebApp:
     def _on_caption(self, speaker: str, text: str, is_final: bool) -> None:
         if is_final:
             self._push_feed(speaker, text)
+        sp_low = str(speaker or "").strip().lower()
+        if sp_low == "revoked":
+            self._orb_win.clear_caption()
+            return
+        if self._live_captions_enabled and sp_low in ("you", "skyfall", "reminder", "watcher"):
+            self._orb_win.show_caption(speaker, text, is_final)
 
     def _show_toast(self, title: str, message: str, duration_s: float = 3.5) -> None:
         self._toast = {"title": str(title), "message": redact_secrets(str(message))[:120]}
@@ -533,16 +742,25 @@ class SkyfallWebApp:
         with self._confirm_lock:
             self._confirm_seq += 1
             cid = f"c{self._confirm_seq}"
+            was_empty = len(self._confirm_queue) == 0
             self._confirm_queue.append((cid, action, reason, ev, holder))
             self._refresh_active_confirm_locked()
-        if self._window and (self._mode == "orb" or not self._drawer_open):
-            self._drawer_open = True
+        if was_empty and getattr(self, "_pre_confirm_mode", None) is None:
+            self._pre_confirm_mode = getattr(self, "_mode", "panel")
+        if getattr(self, "_window", None) and not getattr(self, "_drawer_open", False):
+            # Show compact pill + confirm banner (NEVER expand full empty white drawer!)
             self.set_mode("panel")
         play_cue("blocked")
         ev.wait(timeout=timeout_s)
+        restore_mode: str | None = None
         with self._confirm_lock:
             self._confirm_queue = [q for q in self._confirm_queue if q[0] != cid]
             self._refresh_active_confirm_locked()
+            if not self._confirm_queue:
+                restore_mode = getattr(self, "_pre_confirm_mode", None)
+                self._pre_confirm_mode = None
+        if restore_mode is not None and not getattr(self, "_drawer_open", False) and getattr(self, "_window", None):
+            self.set_mode(restore_mode)
         return bool(holder["approved"])
 
     def decide_confirm(self, approved: bool, confirm_id: str = "") -> dict[str, Any]:
@@ -615,6 +833,8 @@ class SkyfallWebApp:
         self._title = "Skyfall"
         self._status = "Stopped"
         self._session_started_at = None
+        self._orb_win.clear_caption()
+        self._orb_win.clear_swarm_cursors()
         play_cue("stop")
         self._show_toast("Stopped & Revoked", "Esc×2 stopped Skyfall and revoked all control.")
 
@@ -632,8 +852,10 @@ class SkyfallWebApp:
             keep = self._has_positioned_panel
             self._has_positioned_panel = True
             self._window.show()
-            _apply_window_shape("Skyfall", mode="panel", drawer_open=self._drawer_open, keep_pos=keep)
-            threading.Timer(0.08, lambda: _apply_window_shape("Skyfall", mode="panel", drawer_open=self._drawer_open, keep_pos=True)).start()
+            confirm_open = bool(self._pending_confirm) and not self._drawer_open
+            excl = not self._allow_screen_capture
+            _apply_window_shape("Skyfall", mode="panel", drawer_open=self._drawer_open, keep_pos=keep, confirm_open=confirm_open, exclude_from_capture=excl)
+            threading.Timer(0.08, lambda: _apply_window_shape("Skyfall", mode="panel", drawer_open=self._drawer_open, keep_pos=True, confirm_open=bool(self._pending_confirm) and not self._drawer_open, exclude_from_capture=not self._allow_screen_capture)).start()
         except Exception:
             pass
 
@@ -651,10 +873,22 @@ class SkyfallWebApp:
         return "Ready on desktop"
 
     # ---- JS API methods exposed via window.pywebview.api ----
+    def _on_before_action(self, tool_name: str) -> None:
+        """Auto-collapse the expanded drawer during desktop actions so Skyfall never blocks the screen."""
+        if self._drawer_open and tool_name in {
+            "click", "click_ui_element", "smart_click", "click_screen_text",
+            "type_in_ui_element", "drag", "scroll", "type_text", "paste_text",
+            "press_key", "activate_window", "browser_click", "browser_find_and_click",
+            "batch_actions",
+        }:
+            self._drawer_open = False
+            self._resize_window()
+
     def get_state(self) -> dict[str, Any]:
         running = bool(self._worker_thread and self._worker_thread.is_alive())
         elapsed = int(time.monotonic() - self._session_started_at) if self._session_started_at is not None else 0
         now_m = time.monotonic()
+        self.desktop.update_last_user_window()
         win_title = ""
         try:
             fg_t = self.guard._foreground_title()
@@ -706,6 +940,13 @@ class SkyfallWebApp:
             "autostart": a_val,
             "monitor": get_active_monitor_index(),
             "dry_run": bool(self.guard.dry_run),
+            "privacy_shield": bool(self.agent.privacy_shield.enabled),
+            "shield_blocked": int(self.agent.privacy_shield.blocked_frames),
+            "shield_reason": str(self.agent.privacy_shield.last_blocked_reason),
+            "watcher_count": len(self.agent.screen_watcher.list_watchers().get("watchers") or []),
+            "swarm_active": int(self.agent.swarm.status().get("active_count", 0)),
+            "live_captions": bool(self._live_captions_enabled),
+            "allow_screen_capture": bool(self._allow_screen_capture),
             "undo_count": int(self.agent.undo.count()),
             "session_actions": len(self.agent.telemetry._session_actions),
             "companion_connected": self.companion.is_connected(),
@@ -760,7 +1001,7 @@ class SkyfallWebApp:
 
     def fit_panel(self, css_w: float, css_h: float) -> dict[str, Any]:
         """Tight-fit the collapsed WebView2 pill to its exact rendered content width/height (zero empty space)."""
-        if self._mode != "panel" or self._drawer_open:
+        if self._mode != "panel" or self._drawer_open or self._pending_confirm:
             return {"ok": False}
         try:
             from ctypes import wintypes
@@ -802,6 +1043,7 @@ class SkyfallWebApp:
             self.agent.stop()
             self._session_started_at = None
             self._status = "Standby" if self.wake.enabled else "Idle"
+            self._orb_win.clear_caption()
             self._show_toast("Stopping", "Closing live session...")
             return {"ok": True, "running": False}
         key = (os.getenv("GEMINI_API_KEY") or os.getenv("GOOGLE_API_KEY") or "").strip()
@@ -809,8 +1051,12 @@ class SkyfallWebApp:
             self._show_toast("API Key Missing", "Add GEMINI_API_KEY under ••• → Guide.")
             return {"ok": False, "error": "Add API key in Guide"}
         self.guard.resume()
+        if self._drawer_open:
+            self._drawer_open = False
+            self._resize_window()
         self._session_started_at = time.monotonic()
         self._status = f"Connecting ({model})..."
+        threading.Thread(target=self.desktop.ensure_user_focus, daemon=True).start()
 
         def _runner() -> None:
             # Release wake-word mic off the UI click thread so Start responds instantly.
@@ -1000,6 +1246,133 @@ class SkyfallWebApp:
         self._show_toast("Dry-Run", "Preview only (no clicks/typing)." if res["dry_run"] else "Live actions enabled.")
         return res
 
+    def toggle_privacy_shield(self) -> dict[str, Any]:
+        res = self.agent.privacy_shield.set_enabled(not self.agent.privacy_shield.enabled)
+        self.guard.log_event("PRIVACY_SHIELD", f"Privacy Shield set to {res['enabled']}")
+        self._show_toast("Privacy Shield", "Blocking sensitive windows from cloud frames." if res["enabled"] else "Privacy Shield turned off.")
+        return res
+
+    def cancel_watchers(self) -> dict[str, Any]:
+        n = self.agent.screen_watcher.cancel_all()
+        self._show_toast("Watchers", f"Cancelled {n} screen watcher(s)." if n else "No active screen watchers.")
+        return {"ok": True, "cancelled": n}
+
+    def toggle_live_captions(self) -> dict[str, Any]:
+        self._live_captions_enabled = not self._live_captions_enabled
+        if not self._live_captions_enabled:
+            self._orb_win.clear_caption()
+        self._show_toast("Live Captions", "Floating on-screen captions enabled." if self._live_captions_enabled else "Floating captions hidden.")
+        return {"ok": True, "live_captions": self._live_captions_enabled}
+
+    def toggle_screen_capture(self) -> dict[str, Any]:
+        self._allow_screen_capture = not self._allow_screen_capture
+        self.guard.rules["allow_screen_capture"] = self._allow_screen_capture
+        self._orb_win.set_capture_visible(self._allow_screen_capture)
+        try:
+            u32 = ctypes.windll.user32
+            panel_hwnd = u32.FindWindowW(None, "Skyfall")
+            if panel_hwnd:
+                _exclude_from_capture(panel_hwnd, not self._allow_screen_capture)
+        except Exception:
+            pass
+        try:
+            rules_p = Path(__file__).resolve().parent.parent / "safety_rules.json"
+            if rules_p.is_file():
+                data = json.loads(rules_p.read_text(encoding="utf-8"))
+                data["allow_screen_capture"] = self._allow_screen_capture
+                rules_p.write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
+        except Exception:
+            pass
+        msg = "Visible in screenshots & recordings." if self._allow_screen_capture else "Hidden from screen capture (meeting-share safe)."
+        self._show_toast("Screen Capture", msg)
+        return {"ok": True, "allow_screen_capture": self._allow_screen_capture}
+
+    def spawn_swarm(self, goal: str) -> dict[str, Any]:
+        clean = str(goal or "").strip()
+        if not clean:
+            return self.agent.swarm.run_live_demo()
+        res = self.agent.swarm.spawn(clean, visual_pace_s=0.55)
+        if res.get("ok"):
+            self._show_toast("Agent Swarm", f"Launched {res['count']} parallel agent(s).")
+        return res
+
+    def run_swarm_demo(self) -> dict[str, Any]:
+        res = self.agent.swarm.run_live_demo()
+        if res.get("ok"):
+            self._show_toast("Swarm Live", "4 real agents working in parallel with floating cursors.")
+        return res
+
+    def get_swarm_status(self) -> dict[str, Any]:
+        return self.agent.swarm.status(12)
+
+    def stop_swarm(self) -> dict[str, Any]:
+        n = self.agent.swarm.stop_all()
+        self._orb_win.clear_swarm_cursors()
+        self._orb_win.clear_highlights()
+        self._show_toast("Agent Swarm", f"Stopped {n} agent(s)." if n else "No active agents.")
+        return {"ok": True, "stopped": n}
+
+    def open_swarm_report(self) -> dict[str, Any]:
+        p = Path(self.agent.swarm.last_report_path or (Path(__file__).resolve().parent.parent / "exports" / "swarm_report.html"))
+        if not p.is_file():
+            self._show_toast("Report", "Run Live Demo first to generate swarm_report.html.")
+            return {"ok": False, "error": "No report yet."}
+        try:
+            os.startfile(str(p))
+            return {"ok": True, "path": str(p)}
+        except Exception as exc:
+            return {"ok": False, "error": str(exc)}
+
+    def build_site_swarm(self, prompt: str) -> dict[str, Any]:
+        clean = str(prompt or "").strip() or "Modern AI developer studio landing page"
+        res = self.agent.swarm.build_website(clean, open_browser=True)
+        if res.get("ok"):
+            self._show_toast("Site Builder", "4 expert agents building & opening your site with live replay.")
+        return res
+
+    def open_last_site(self) -> dict[str, Any]:
+        site_dir = self.agent.swarm.last_site_dir
+        if not site_dir:
+            self._show_toast("Site Builder", "Click Build Site first.")
+            return {"ok": False, "error": "No site built yet."}
+        idx = Path(site_dir) / "index.html"
+        if not idx.is_file():
+            return {"ok": False, "error": "Site is still building."}
+        try:
+            os.startfile(str(idx))
+            return {"ok": True, "path": str(idx)}
+        except Exception as exc:
+            return {"ok": False, "error": str(exc)}
+
+    def add_daily_task(self, title: str, due: str = "", priority: str = "medium", duration_min: int = 30) -> dict[str, Any]:
+        res = self.agent.daily_planner.add_task(title, due=due, priority=priority, duration_min=int(duration_min or 30))
+        if res.get("ok"):
+            note = " + reminder set" if res.get("reminder_armed") else ""
+            self._show_toast("Task Added", f"{res['title'][:36]}{note}")
+        return res
+
+    def list_daily_tasks(self, status: str = "todo") -> dict[str, Any]:
+        return self.agent.daily_planner.list_tasks(status, 40)
+
+    def complete_daily_task(self, task_id: str) -> dict[str, Any]:
+        res = self.agent.daily_planner.complete_task(task_id)
+        if res.get("ok"):
+            self._show_toast("Task Done", str(res.get("title", ""))[:40])
+        return res
+
+    def delete_daily_task(self, task_id: str) -> dict[str, Any]:
+        return self.agent.daily_planner.delete_task(task_id)
+
+    def run_plan_day(self, work_start: str = "09:00", work_end: str = "18:00") -> dict[str, Any]:
+        res = self.agent.daily_planner.plan_day(work_start=work_start, work_end=work_end, include_signals=True)
+        if res.get("ok"):
+            self._show_toast("Day Plan", res.get("briefing", "Updated schedule."))
+        return res
+
+    def audit_repo(self, target: str) -> dict[str, Any]:
+        from .repo_audit import audit_repo_readonly
+        return audit_repo_readonly(target)
+
     def undo_last(self) -> dict[str, Any]:
         res = self.agent.undo.undo_last(self.desktop)
         self._show_toast("Undo", f"Undid {res.get('undid')}" if res.get("ok") else str(res.get("error", "")))
@@ -1039,13 +1412,17 @@ class SkyfallWebApp:
             parsed = json.loads(raw)
             if not isinstance(parsed, dict):
                 raise ValueError("Root must be a JSON object.")
-            for field in ("dangerous_patterns", "sensitive_input_patterns"):
+            for field in ("dangerous_patterns", "sensitive_input_patterns", "privacy_shield_patterns"):
                 if field in parsed:
                     err = self._validate_rule_regexes(parsed[field])
                     if err:
                         raise ValueError(err)
             Path(RULES_PATH).write_text(json.dumps(parsed, indent=2), encoding="utf-8")
             self.guard.reload_rules()
+            self.agent.privacy_shield.update_config(
+                enabled=bool(self.guard.rules.get("privacy_shield_enabled", True)),
+                custom_patterns=list(self.guard.rules.get("privacy_shield_patterns") or []),
+            )
             self._show_toast("Rules Saved", "safety_rules.json reloaded live.")
             return {"ok": True}
         except Exception as exc:
@@ -1167,6 +1544,8 @@ class SkyfallWebApp:
         self.companion.stop()
         self.tray.stop()
         self.agent.revoke()
+        self.agent.swarm.shutdown()
+        self._orb_win.clear_swarm_cursors()
         self._orb_win.destroy()
         if self._window:
             try:
@@ -1202,8 +1581,8 @@ class SkyfallWebApp:
                 self._orb_win.show()
             elif not self._hidden:
                 self._has_positioned_panel = True
-                _apply_window_shape("Skyfall", mode="panel", drawer_open=self._drawer_open, keep_pos=False)
-                threading.Timer(0.15, lambda: _apply_window_shape("Skyfall", mode="panel", drawer_open=self._drawer_open, keep_pos=True)).start()
+                _apply_window_shape("Skyfall", mode="panel", drawer_open=self._drawer_open, keep_pos=False, confirm_open=bool(self._pending_confirm) and not self._drawer_open, exclude_from_capture=not self._allow_screen_capture)
+                threading.Timer(0.15, lambda: _apply_window_shape("Skyfall", mode="panel", drawer_open=self._drawer_open, keep_pos=True, confirm_open=bool(self._pending_confirm) and not self._drawer_open, exclude_from_capture=not self._allow_screen_capture)).start()
 
         self._window.events.loaded += _on_loaded
         webview.start(gui="edgechromium", debug=False)
